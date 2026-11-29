@@ -104,11 +104,14 @@ canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
   <div class="sp"></div>
   <div id="speed"></div>
   <button id="bAuto" title="自動投資">🏗</button>
+  <button id="bRep" title="リプレイ" style="display:none">🎞</button>
   <button id="bMenu">☰</button>
 </div>
 <div id="menu">
   <button data-m="new">🆕 新しいゲーム</button>
   <button data-m="all">🗾 全体を表示</button>
+  <button data-m="replay" id="mReplay" style="display:none">🎞 リプレイを見る</button>
+  <button data-m="result" id="mResult" style="display:none">🏁 結果を見る</button>
   <button data-m="resign">🏳 投了（ポイントを確定）</button>
   <button data-m="hist">📜 戦歴</button>
   <button data-m="code">🔁 引き継ぎコード（書き出し・読み込み）</button>
@@ -474,7 +477,7 @@ function factionDefs(J, opts = {}) {
     }
     // 大きな組み分け：大陸ごとに1勢力（2つ以上の大陸があるマップだけ）。首都はその大陸でGDPがいちばん大きい国の首都。
     // ロシアなど大陸をまたぐ国は地域ごとに分ける（extraProvs）
-    if (!opts.vsFukai && !opts.mwar && opts.scenario === 'continents' && conts.size >= 2) {
+    if (!opts.vsFukai && !opts.mwar && opts.scenario === 'continents' && conts.size >= 2 && worldMap(J, opts)[0] !== 'eurasia') {   // v2.25：ユーラシアでは「大陸ごと」を選べない（欧州とアジアの2勢力になるだけ）
       const out = [];
       for (const c of conts) {
         const ds = defs.filter(d => J.provs[d.cap].cont === c); if (!ds.length) continue;
@@ -542,6 +545,10 @@ function newGame(J, opts = {}) {
   if (!st.spectator) applyPerks(st, st.player, opts.perks || {});
   st.activeN = st.regions.filter(r => r.owner >= 0).length;
   addLog(st, st.spectator ? '観戦を始めた' : `${st.factions[st.player].name}として戦いを始めた`);
+  if (J.world) for (const f of st.factions) {   // v2.25（世界地図だけ。日本地図は結果を変えない）：最初から本土（県庁のかたまり）と陸続きでない飛び地（アラスカなど）に印。包囲で降らない
+    const comps = compsOf(st, regionsOf(st, f.id).map(r => r.id)), main = comps.find(c => c.includes(f.capital)) || comps[0];
+    for (const c of comps) if (c !== main) for (const id of c) st.regions[id].exo = true;
+  }
   if (st.vs) vsSeed(st);   // VS腐海（v2.23）：最初から腐海を置く
   return st;
 }
@@ -560,26 +567,56 @@ function applyPerks(st, f, perks) {
 // マップの倍率（広いほど・敵が多いほど高い）と、勢力の倍率（弱い所から勝つほど高い）
 const WORLD_MAPMUL = { world: 25, eurasia: 12, asia: 8.5, africa: 7, europe: 4, namerica: 3, samerica: 3.2, oceania: 1, antarctica: 1 };
 // VS腐海モード（v2.23、世界地図）：国どうしは戦わず（攻撃・ミサイルの撃ち合いなし）、人類で腐海と戦う。
-//   勝ち：腐海を一掃する。負け：自国が滅ぶか、腐海が陸地の VS.lose（5割）を覆う。腐海は国の大きさに比例して置く（地域数÷VS.per、最低1つ）。
-//   VS.minN 未満の小さな国には置かない。腐海から取り返した土地がそのまま国の成長になる（国どうしで食べ合えない）
-//   腐海は波で押し寄せる（VS.waves 回、VS.waveT 秒ごと、波ごとに数と強さが増す）。最後の波のあとで一掃すれば勝ち
+//   勝ち：腐海を一掃する。負け：自国が滅ぶか、腐海が陸地の VS.lose（5割）を覆う。最初から、陸続きのまとまった地域が国ごとまるごと沈んでいる（vsSeed、v2.25）。
+//   腐海から取り返した土地がそのまま国の成長になる（国どうしで食べ合えない）
+//   腐海は波で押し寄せる（VS.waves 回、VS.waveT 秒ごと、波ごとに数と強さが増す。8割は、すでにある腐海に接する地域から）。最後の波のあとで一掃すれば勝ち
 const VS = { per: { easy: 60, normal: 35, hard: 25, veryhard: 18 }, minN: 8, blob: 5, dev: 0.7, lose: 0.5,
   waves: { easy: 3, normal: 4, hard: 5, veryhard: 6 }, waveT: 360, warn: 30, waveN: 0.25, waveGrow: 0.5, waveDev: 0.05,
-  pfSelf: 0.4, pfNb: 0.7, pfF: 0.15, immune: 90 };   // 浄化ミサイル：着弾地の荒廃度×0.4、まわりの同じ腐海×0.7、その腐海の充足率−15%、90秒は侵食されない
+  pfSelf: 0.4, pfNb: 0.7, pfF: 0.15, immune: 90,
+  sink: { easy: 0.10, normal: 0.15, hard: 0.20, veryhard: 0.25 }, sinkDev: [0.6, 0.95] };   // sink：最初から沈んでいる陸地の割合（v2.25）、sinkDev：沈んだ土地の荒廃度の範囲   // 浄化ミサイル：着弾地の荒廃度×0.4、まわりの同じ腐海×0.7、その腐海の充足率−15%、90秒は侵食されない
+// 最初から沈んでいる地域（v2.25）：国を単位に、陸続きのひとかたまり（大陸やまとまった地域）がまるごと腐海に沈んだ状態で始まる。
+//   沈む割合は VS.sink（陸地の何割か）。自分の国は沈まない。自分の国に隣り合う（航路でつながる）国から沈め、最初から腐海と接して戦えるようにする。
+//   沈んだ国は滅亡扱い（その国の勢力は最初からいない）。荒廃度は VS.sinkDev の範囲でばらつかせる
 function vsSeed(st) {
-  const M = map(st.J), R = st.regions, per = VS.per[st.diff] || VS.per.normal;
-  for (const fa of st.factions) {
-    const mine = R.filter(r => r.owner === fa.id); if (mine.length < VS.minN) continue;
-    const k = Math.max(1, Math.round(mine.length / per)), used = [];
-    for (let i = 0; i < k; i++) {   // 首都と、すでに置いた腐海から遠い所へ
-      const far = r => Math.min(pdist(st, r.id, fa.capital), ...used.map(u => pdist(st, r.id, u)));
-      const c = R.filter(r => r.owner === fa.id && r.id !== fa.capital).sort((a, b) => far(b) - far(a))[Math.floor(rnd() * 3)];
-      if (!c) break;
-      const bn = Math.max(1, Math.min(VS.blob, Math.floor(mine.length / 4)));   // 小さめの国は、腐海も小さく（地域数の4分の1まで）
-      const blob = [c.id]; for (const b of landAdj(st, M, c.id)) if (blob.length < bn && R[b].owner === fa.id && b !== fa.capital) blob.push(b);
-      for (const id of blob) { R[id].scar = 1 - VS.dev; swallow(st, id, true); used.push(id); }
+  const M = map(st.J), R = st.regions, F = st.factions, sp = st.spectator;
+  const cnt = F.map(() => 0); for (const r of R) if (r.owner >= 0) cnt[r.owner]++;
+  const land = cnt.reduce((a, b) => a + b, 0), target = Math.max(1, Math.round(land * (VS.sink[st.diff] ?? VS.sink.normal)));
+  const me = sp ? -1 : st.player, cap = f => F[f].capital;
+  const nb = F.map(() => new Set()), nbAny = F.map(() => new Set());   // 国どうしの隣り合い（陸続き／航路を含む）
+  for (const r of R) if (r.owner >= 0) for (const b of M.adj[r.id]) { const o = R[b].owner; if (o < 0 || o === r.owner) continue; nbAny[r.owner].add(o); nbAny[o].add(r.owner); if (laneType(st, r.id, b) !== 2) { nb[r.owner].add(o); nb[o].add(r.owner); } }
+  const ok = f => f !== me && cnt[f] > 0, lim = target * 1.3;
+  // 最初の1国から、陸続きで隣り合う国を足していく（首都が近い順＝まとまった形に）。目標の割合に届くまで
+  const grow = seed => {
+    const zone = [seed]; let sum = cnt[seed];
+    while (sum < target * 0.85) {
+      const cand = new Set(); for (const z of zone) for (const o of nb[z]) if (!zone.includes(o) && ok(o) && sum + cnt[o] <= lim) cand.add(o);
+      if (!cand.size) break;
+      const next = [...cand].sort((a, b) => pdist(st, cap(a), cap(seed)) - pdist(st, cap(b), cap(seed)))[0];
+      zone.push(next); sum += cnt[next];
     }
-  }
+    return { zone, sum };
+  };
+  // 最初の1国：目標の6割以上まで育つ国のうち、自分の国に隣り合う国（なければ首都がいちばん近い国）。大きすぎる国は避ける
+  const cands = F.filter(f => ok(f.id) && cnt[f.id] <= lim).map(f => ({ f: f.id, ...grow(f.id) }));
+  if (!cands.length) for (const f of F.filter(f => ok(f.id)).sort((a, b) => cnt[a.id] - cnt[b.id]).slice(0, 3)) cands.push({ f: f.id, ...grow(f.id) });
+  const good = cands.filter(c => c.sum >= target * 0.6), use = good.length ? good : cands.sort((a, b) => b.sum - a.sum).slice(0, 3);
+  const dist = c => me >= 0 ? pdist(st, cap(c.f), cap(me)) : 0;
+  const adjc = me >= 0 ? use.filter(c => c.zone.some(z => nbAny[me].has(z))) : [];   // ゾーンのどこかが自分の国と隣り合う
+  const pickFrom = adjc.length ? adjc : me >= 0 ? use.sort((a, b) => dist(a) - dist(b)).slice(0, 3) : use;   // 隣り合う国が見つからない（間に大国がある）ときは、いちばん近いまとまり。最初の波までは腐海に手が届かない
+  const { zone, sum } = pickFrom[Math.floor(rnd() * pickFrom.length)];
+  // 沈める順：首都から陸続きに広げる（1つのひとかたまりの腐海としてつながるように）。つながらない島はあとから
+  const inZ = new Set(zone), order = [], seen = new Set();
+  const bfs = s0 => { const q = [s0]; seen.add(s0); for (let i = 0; i < q.length; i++) { order.push(q[i]); for (const b of landAdj(st, M, q[i])) if (!seen.has(b) && inZ.has(R[b].owner)) { seen.add(b); q.push(b); } } };
+  for (const z of zone) { const c = R.find(r => r.id === cap(z) && r.owner === z); if (c && !seen.has(c.id)) bfs(c.id); }
+  for (const r of R) if (inZ.has(r.owner) && !seen.has(r.id)) bfs(r.id);
+  const n0 = st.log.length; st.spectator = true;   // 沈める途中の通知・記録は出さない
+  const names = zone.map(f => F[f].short);
+  for (const id of order) { const dv = VS.sinkDev[0] + rnd() * (VS.sinkDev[1] - VS.sinkDev[0]); R[id].scar = 1 - dv; swallow(st, id, true); }
+  st.spectator = sp; st.log.splice(0, st.log.length - n0);
+  st.activeN = R.filter(r => r.owner !== -2).length;
+  st.rep.o0 = R.map(r => r.owner); st.rep.ev = [];   // リプレイは、沈んだあとの盤面から
+  st.vsSunk = { names, n: order.length, land };
+  addLog(st, `🍄 ${names.slice(0, 6).join('・')}${names.length > 6 ? `ほか${names.length - 6}か国` : ''}（${order.length}地域・陸地の${Math.round(order.length / land * 100)}%）は、すでに腐海に沈んでいる`, -1);
   st.vsPeak = R.filter(r => r.owner === FUKAI).length;
   st.vsWave = 0; st.vsWaves = VS.waves[st.diff] || VS.waves.normal; st.vsNext = VS.waveT;
 }
@@ -593,8 +630,9 @@ function stepVS(st) {
   const base = F.reduce((a, f) => { const n = R.filter(r => r.owner === f.id).length; return a + (n >= VS.minN ? Math.max(1, Math.round(n / (VS.per[st.diff] || VS.per.normal))) : 0); }, 0);
   const k = Math.max(1, Math.round(base * VS.waveN * (1 + VS.waveGrow * st.vsWave))), dev = Math.min(0.95, VS.dev + VS.waveDev * st.vsWave);
   let placed = 0;
+  const front = R.filter(r => r.owner >= 0 && F.some(f => f.id === r.owner) && landAdj(st, M, r.id).some(b => R[b].owner === FUKAI));   // v2.25：すでにある腐海に接する地域（波は、広がる海岸線から押し寄せる）
   for (let i = 0; i < k * 4 && placed < k; i++) {
-    const c = R[Math.floor(rnd() * R.length)];   // 地域を一様に選ぶ＝国の大きさに比例
+    const c = front.length && rnd() < 0.8 ? front[Math.floor(rnd() * front.length)] : R[Math.floor(rnd() * R.length)];   // 8割は海岸線から、残りは地域を一様に選ぶ＝国の大きさに比例
     if (c.owner < 0 || F.every(f => f.id !== c.owner) || c.id === st.factions[c.owner].capital || R.filter(r => r.owner === c.owner).length < VS.minN) continue;
     const bn = Math.max(1, Math.min(VS.blob, Math.floor(R.filter(r => r.owner === c.owner).length / 4)));
     const blob = [c.id]; for (const b of landAdj(st, M, c.id)) if (blob.length < bn && R[b].owner === c.owner && b !== st.factions[c.owner].capital) blob.push(b);
@@ -734,7 +772,18 @@ function growRate(st, f, mx, ia = 0) {
   return mx * (C.growBase + C.growPeak * 4 * x * (1 - x)) * dm * (fa.growMul || 1);
 }
 function countB(st, f, kind) { let n = 0; for (const r of st.regions) if (r.owner === f) { n += r[kind] || 0; if (r.build && r.build.kind === kind) n++; } return n; }
-function buildCost(st, f, kind) { const b = BUILD[kind], mm = st.mw && (kind === 'silo' || kind === 'sam') ? MW.build : 1; if (b.fixed) return Math.round(b.base * mm); return mm * Math.round(Math.min(b.cap, b.base * Math.pow(st.factions[f].buildGrow || 2, countB(st, f, kind)))); }
+// 小国の建設割引（v2.28）：最大兵力が生存勢力の平均の半分以下なら最大30%引き、平均以上は割引なし（間はなめらか）。ミサイル基地は対象外。2秒ごとに計算し直す
+const SMALL_DISC = 0.3;
+function smallDisc(st, f) {
+  const k = Math.floor((st.t || 0) / 2) + ':' + (st.ver || 0);
+  if (!st._sd || st._sd.k !== k) {
+    const rows = st.factions.filter(x => x.alive).map(x => [x.id, maxTroops(st, x.id)]), avg = rows.reduce((s, x) => s + x[1], 0) / Math.max(1, rows.length), m = {};
+    for (const [id, v] of rows) m[id] = avg > 0 && v < avg ? 1 - SMALL_DISC * Math.min(1, (1 - v / avg) / 0.5) : 1;
+    st._sd = { k, m };
+  }
+  return st._sd.m[f] ?? 1;
+}
+function buildCost(st, f, kind) { const b = BUILD[kind], mm = st.mw && (kind === 'silo' || kind === 'sam') ? MW.build : 1, dm = kind === 'silo' ? 1 : smallDisc(st, f); if (b.fixed) return Math.round(b.base * mm * dm); return Math.round(mm * dm * Math.round(Math.min(b.cap, b.base * Math.pow(st.factions[f].buildGrow || 2, countB(st, f, kind))))); }
 function canBuild(st, f, rid, kind) {
   const r = st.regions[rid], p = st.J.provs[rid];
   if (r.owner !== f || r.build) return { ok: false, why: r.build ? '建設中' : '自領ではない' };
@@ -869,6 +918,8 @@ const hateOf = (st, f, to) => ((st.hate || {})[f + '>' + to] || 0);
 /* ---- ミサイル ---- */
 const wrapDx = (J, dx) => { if (!J.wrap) return dx; dx = ((dx % J.W) + J.W) % J.W; return dx > J.W / 2 ? dx - J.W : dx; };   // 左右がつながった地図では近い回りで測る
 const pdist = (st, a, b) => Math.hypot(wrapDx(st.J, st.J.provs[a].x - st.J.provs[b].x), st.J.provs[a].y - st.J.provs[b].y);
+// 渡河・上陸の距離の遅れ（v2.28）：航路・川・海峡をまたぐ移動は、100kmまでは変わらず、そこから400kmごとに+1倍かかる（最大5倍）。陸続きは1倍
+const laneTime = (st, a, b) => (a === null || a === undefined || laneType(st, a, b) === 0) ? 1 : Math.min(5, 1 + Math.max(0, pdist(st, a, b) - 100) / 400);
 // 撃てる基地（射程内で装填済み、いちばん近い所）
 function siloFor(st, f, target, kind) {
   let best = null, bd = Infinity;
@@ -907,6 +958,7 @@ function launch(st, f, target, kind) {
   const m = { id: st.nextMis++, owner: f, kind, from: c.from, to: target, def: st.regions[target].owner, t0: st.t, eta: st.t + Math.max(4, d / M_.speed) };
   (st.missiles = st.missiles || []).push(m);
   if (st.rep) (st.rep.mis = st.rep.mis || []).push(Math.round(m.t0 * 10) / 10, Math.round(m.eta * 10) / 10, m.from, m.to, m.kind === 'strategic' ? 2 : m.kind === 'ballistic' ? 1 : m.kind === 'fukai' ? 3 : 0, m.owner);   // リプレイ用：発射の記録
+  if (!fa.ai) { const until = m.eta + 180; for (const x of kind === 'strategic' ? nukePoints(st, target) : kind === 'cruise' || kind === 'ballistic' ? [target] : []) reserve(st, f, x, until); }   // v2.26：自分で撃ったミサイルで焼ける地域は、自動で予約（焼けたら自動で取る）
   if (m.def >= 0) addHate(st, m.def, f, kind === 'strategic' || kind === 'fukai' ? 80 : kind === 'ballistic' ? 60 : 25);
   addLog(st, `${M_.icon} ${fa.short}が${m.def >= 0 ? st.factions[m.def].short + 'の' : m.def === FUKAI ? '腐海の' : '焼け野原の'}${st.J.provs[target].name}へ${M_.name}を発射`, f);
   if (m.def >= 0) news(st, `🚨 ${fa.short}が${st.J.provs[target].name}へ${M_.name}を発射！ 着弾まで約${Math.round(m.eta - st.t)}秒`, [m.def], 'warn');
@@ -999,6 +1051,28 @@ function purifyHit(st, m) {
   addLog(st, `🌿 ${F[m.owner].short}の浄化ミサイルが${nm}（${st.J.provs[m.to].name}）を浄化した`, -1);
   news(st, `🎯 戦果：浄化ミサイルで${nm}の${st.J.provs[m.to].name}を浄化（まわりの腐海も弱まり、兵力が一時的に${Math.round(VS.pfF * 100)}%減った）`, [m.owner], 'good');
 }
+// 飛んでいる間に目標が焼け野原（持ち主なし）になっていた巡航・弾道（v2.25）：目標はさらに荒れ（荒廃度が上がる）、
+//   弾道は、もとの持ち主（m.def）の隣の地域にも被害を与える（建物−1段階・兵力を削る）。以前は何も起きなかった
+function wasteHit(st, m) {
+  const F = st.factions, M = map(st.J), tr = st.regions[m.to], M_ = MISSILE[m.kind], nm = st.J.provs[m.to].name, cr = m.kind === 'cruise', mul = cr ? 0.8 : 0.5;
+  boom(st, { rid: m.to, t: st.t, kind: m.kind });
+  tr.city = 0; tr.factory = 0; tr.port = 0; tr.post = 0; tr.silo = 0; tr.sam = 0; tr.build = null; tr.claim = null;
+  tr.scar = Math.max(0, (tr.scar ?? 1) * mul); burn(tr, mul);
+  let extra = '';
+  if (!cr && m.def >= 0 && F[m.def] && F[m.def].alive) {
+    const d = F[m.def], mx = Math.max(1, maxTroops(st, m.def)), area = M.adj[m.to].filter(a => st.regions[a].owner === m.def);
+    if (area.length) {
+      const loss = d.troops * area.reduce((s, x) => s + regionTroops(st, x) / mx, 0) * M_.kill;
+      for (const x of area) hitRegion(st.regions[x], false);
+      d.troops = Math.max(0, d.troops - loss);
+      extra = `、隣の${area.length}地域の建物を壊し兵力−${kF(loss)}`;
+      news(st, `💥 ${M_.name}が${nm}（すでに焼け野原）に着弾し、隣の${area.length}地域が被害を受けた（兵力−${kF(loss)}）`, [m.def], 'bad');
+    }
+  }
+  st.ver = (st.ver || 0) + 1;
+  addLog(st, `${M_.icon} ${F[m.owner].short}の${M_.name}が、すでに焼け野原の${nm}に着弾（荒廃度 ${Math.round(devOf(tr) * 100)}%${extra}）`, m.def);
+  news(st, `🎯 戦果：${M_.name}が焼け野原の${nm}に着弾し、荒廃度が${Math.round(devOf(tr) * 100)}%になった${extra}`, [m.owner], 'good');
+}
 function boom(st, b) {   // 着弾の爆発。リプレイ用にも残す（時刻・地域・大きい爆発か）
   (st.booms = st.booms || []).push(b);
   if (st.rep) (st.rep.bm = st.rep.bm || []).push(Math.round(b.t * 10) / 10, b.rid, b.kind === 'ballistic' ? 1 : 0);
@@ -1020,6 +1094,15 @@ function stepMissiles(st) {
         addLog(st, `🔥 ${F[m.owner].short}の${M_.name}が腐海（${st.J.provs[m.to].name}）を焼き払った。まわりに腐海が残っていれば、荒れた大地にすぐ戻ってくる`, -1);
         news(st, `🎯 戦果：${M_.name}で腐海（${st.J.provs[m.to].name}）を焼き払った。まわりに腐海が残っていれば、すぐ飲まれ直す`, [m.owner], 'good');
       }
+      else if (o === -1 && M_.fukai) { boom(st, { rid: m.to, t: st.t, kind: 'cruise' }); addLog(st, `🍄 ${F[m.owner].short}の腐海ミサイルが焼け野原の${st.J.provs[m.to].name}に着弾したが、荒廃していない土地なので腐海は生まれなかった`, -1); news(st, `🍄 腐海ミサイルは${st.J.provs[m.to].name}に着弾したが、荒廃していない土地なので腐海は生まれなかった`, [m.owner], 'warn'); }
+      else if (o === -1 && m.kind === 'strategic') hitStrategic(st, m);   // v2.25：飛んでいる間に焼け野原になった目標。以前は何も起きなかった
+      else if (o === -1 && (m.kind === 'cruise' || m.kind === 'ballistic')) wasteHit(st, m);
+      else if (o === -1 && M_.purify) { addLog(st, `🌿 ${F[m.owner].short}の浄化ミサイルが着弾したとき、${st.J.provs[m.to].name}はすでに焼け野原だった（不発）`, -1); news(st, `🌿 浄化ミサイル（→${st.J.provs[m.to].name}）は、着弾したときにはすでに焼け野原で、効果がなかった`, [m.owner], 'warn'); }
+      continue;
+    }
+    if (o === m.owner) {   // v2.25：飛んでいる間に目標が自国の土地になった。自分の土地は撃たない
+      addLog(st, `${M_.icon} ${F[m.owner].short}の${M_.name}は、目標の${st.J.provs[m.to].name}が自国の土地になったため、自爆処理された`, o);
+      news(st, `${M_.icon} ${M_.name}（→${st.J.provs[m.to].name}）は、目標が自国の土地になったため自爆処理された`, [m.owner], 'warn');
       continue;
     }
     if (m.kind === 'strategic') { hitStrategic(st, m); continue; }
@@ -1295,7 +1378,7 @@ function burntPrio(st, rid) {
   const { a, x } = best, c = claimCost(st, rid), nm = st.J.provs[rid].name;
   for (const b of st.attacks) b.fronts = b.fronts.filter(y => y.rid !== rid);
   if (!r.claim && a.troops >= c && originFor(st, a.att, rid) !== null) {
-    a.troops -= c; const T = 3 * sizeOf(st, rid);
+    a.troops -= c; const T = 3 * sizeOf(st, rid) * laneTime(st, originFor(st, a.att, rid), rid);
     r.claim = { f: a.att, left: T * (1 - clamp(x.prog || 0, 0, 0.9)), total: T, paid: 0 }; r.prio = null;
     news(st, `🚩 攻めていた${nm}が焼け野原に。攻撃中の兵💂${kF(c)}で取りにいく`, [a.att], 'good');
   } else {
@@ -1313,8 +1396,22 @@ function canClaim(st, f, rid) {
 }
 function claim(st, f, rid) {
   const c = canClaim(st, f, rid); if (!c.ok) return false;
-  st.regions[rid].prio = null; st.factions[f].troops -= c.cost; const T = 3 * sizeOf(st, rid) * (st.regions[rid].owner === FUKAI ? 2 : 1); st.regions[rid].claim = { f, left: T, total: T, paid: st.regions[rid].owner === FUKAI ? c.cost : 0 };   // total：画面の進み具合の表示用、paid：腐海の奪還の報酬の元（払った兵）
+  st.regions[rid].prio = null; st.factions[f].troops -= c.cost; const T = 3 * sizeOf(st, rid) * (st.regions[rid].owner === FUKAI ? 2 : 1) * laneTime(st, originFor(st, f, rid), rid); st.regions[rid].claim = { f, left: T, total: T, paid: st.regions[rid].owner === FUKAI ? c.cost : 0 };   // total：画面の進み具合の表示用、paid：腐海の奪還の報酬の元（払った兵）
   return true;
+}
+// 焼け野原の予約（v2.26）：焼け野原になったら、取れるようになった時点で自動で「取る」。自領と接していない・兵が足りないうちは待つ。
+//   戦略核の中心は、まわりが取れて自領と接したところで自動で取りにいく（まわりを取り終わるのを見張らなくてよい）。
+//   自分で撃ったミサイルの目標（戦略核は弾頭の落ちる地域すべて）は、自動で予約される。期限（until）を過ぎると消える
+function reserve(st, f, rid, until) { const r = st.regions[rid]; if (!r || r.owner === -2 || r.owner === FUKAI) return false; r.resv = { f, until }; return true; }
+function unreserve(st, rid) { if (st.regions[rid]) st.regions[rid].resv = null; }
+function stepReserve(st, dt) {
+  st.rsvT = (st.rsvT || 0) + dt; if (st.rsvT < 0.5) return; st.rsvT = 0;
+  for (const r of st.regions) {
+    const v = r.resv; if (!v) continue;
+    if (st.t > v.until || !st.factions[v.f] || !st.factions[v.f].alive) { r.resv = null; continue; }
+    if (r.owner !== -1 || r.claim) continue;
+    if (canClaim(st, v.f, r.id).ok && claim(st, v.f, r.id) && !st.factions[v.f].ai) news(st, `🚩 予約していた${st.J.provs[r.id].name}を取りにいく`, [v.f], 'good');
+  }
 }
 function stepClaims(st, dt) {
   for (const r of st.regions) if (r.claim) {
@@ -1680,7 +1777,7 @@ function stepKaisho(st, T, clusters) {
     if (step === k.cap) { k.done = true; addLog(st, `🌊 大海嘯が目的地・${st.J.provs[step].name}を飲み込んだ（残りの兵${kF(k.pool)}は腐海に加わる）`, o >= 0 ? o : k.f); if (o >= 0) news(st, `🌊 ${st.J.provs[step].name}が大海嘯に飲まれた`, [o], 'bad'); kaiArrive(st, k); continue; }
     if (o >= 0) addLog(st, `🌊 大海嘯が${st.J.provs[step].name}を飲み込んだ（目的地・${st.J.provs[k.cap].name}へ、残りの兵${kF(k.pool)}）`, o);
     const nn = kaiNext(st, k); if (nn) { k.to = nn.to; k.from = nn.from; }
-    k.next = st.t + D.kStep;
+    k.next = st.t + D.kStep * (nn ? laneTime(st, nn.from, nn.to) : 1);   // 航路をまたぐ一歩は、距離が長いほど時間がかかる（v2.28）
   }
   st.kai = st.kai.filter(k => !k.done);
   for (const k of st.kai) if (k.to != null && R[k.to]) { const o2 = R[k.to].owner; k.od = k.pool / Math.max(1, o2 >= 0 ? defPer(st, o2) * modOf(st, k.to, false, true, k.from) : C.minGarrison); }   // 次の1歩の見込み（画面の表示用、v2.19）
@@ -1731,7 +1828,7 @@ function nextTarget(st, a, last, excl) {
 function capture(st, rid, f) {
   const r = st.regions[rid], old = r.owner, F = st.factions;
   if (st.cnt) { if (old >= 0) st.cnt[old]--; st.cnt[f]++; }
-  r.owner = f; r.build = null; st.ver = (st.ver || 0) + 1;
+  r.owner = f; r.build = null; r.exo = false; st.ver = (st.ver || 0) + 1;   // exo：最初から本土と陸続きでない飛び地（v2.25）。取られたら外れる
   if (f === -1 && st.attacks) burntPrio(st, rid);   // v2.20：攻めていた地域が焼け野原になったら、攻撃軍が優先して取りにいく
   if (st.rep) st.rep.ev.push(Math.round(st.t * 10) / 10, rid, f);
   if (r.post) r.post--;   // 要塞は取られると1段壊れ、残りは取った側のものになる
@@ -1775,6 +1872,20 @@ function frontOdds(a) {
   }
   a.nOk = ok; a.os = fr.reduce((m, x) => Math.max(m, x.os || 0), 0);
 }
+// 多正面のデバフ（v2.28）：同時に攻めている（30秒以内に攻めた）勢力が2つ目から、攻撃の損が+15%ずつ（最大+45%）。
+//   自分を攻めている相手（反撃）と腐海は数えない。a.att の勢力ごとに、最後に攻めた時刻を fa.mfT[相手] に持つ
+const MF_SEC = 30, MF_ADD = 0.15, MF_MAX = 0.45;
+function multiFront(st, a) {
+  const fa = st.factions[a.att]; fa.mfT = fa.mfT || {}; fa.mfT[a.def] = st.t;
+  let n = 0;
+  for (const o in fa.mfT) {
+    const id = +o;
+    if (st.t - fa.mfT[o] > MF_SEC || !st.factions[id] || !st.factions[id].alive) { if (st.t - fa.mfT[o] > MF_SEC) delete fa.mfT[o]; continue; }
+    if (st.attacks.some(x => x.att === id && x.def === a.att && x.troops > 0)) continue;
+    n++;
+  }
+  return 1 + Math.min(MF_MAX, MF_ADD * Math.max(0, n - 1));
+}
 function stepAttacks(st, dt) {
   const J = st.J, F = st.factions;
   // 攻め合い：互いへの攻撃は、まず兵どうしで相殺する（残った方だけが進む）
@@ -1794,13 +1905,14 @@ function stepAttacks(st, dt) {
     while (a.fronts.length < want) { const nx = nextTarget(st, a, a.lastCap ?? null, new Set(a.fronts.map(x => x.rid))); if (nx === null) break; a.fronts.push({ rid: nx, prog: 0 }); }
     if (!a.fronts.length) { end(); continue; }
     const share = a.troops / a.fronts.length;
+    const mfMul = fk ? 1 : multiFront(st, a);
     let dead = false;
     for (const x of a.fronts.slice()) {
       const from = originFor(st, a.att, x.rid); if (from === null) continue; x.from = from;
       const sea = laneType(st, from, x.rid) === 2, port = st.regions[from].port > 0;
-      const cost = fk ? claimCost(st, x.rid) * (fa.atkMul || 1) : atkCost(st, x.rid, a.troops, sea, port, from) * (fa.atkMul || 1) * (def.defMul || 1);
+      const cost = fk ? claimCost(st, x.rid) * (fa.atkMul || 1) : atkCost(st, x.rid, a.troops, sea, port, from) * (fa.atkMul || 1) * (def.defMul || 1) * mfMul;
       const size = sizeOf(st, x.rid);
-      const v = C.atkSpeed * Math.pow(clamp(share / cost, 0.3, 6), 0.6) / size * (sea && !port ? C.seaSlow : 1) * (fk ? FK.atkSpd : 1);   // 腐海戦は FK.atkSpd 倍（兵が同等なら旧来の奪還と同じ 6秒×広さ）
+      const v = C.atkSpeed * Math.pow(clamp(share / cost, 0.3, 6), 0.6) / size * (sea && !port ? C.seaSlow : 1) / laneTime(st, from, x.rid) * (fk ? FK.atkSpd : 1);   // 腐海戦は FK.atkSpd 倍（兵が同等なら旧来の奪還と同じ 6秒×広さ）
       x.c = cost; x.v = v;
       x.prog += dt * v;
       if (x.prog < 1) continue;
@@ -1845,6 +1957,7 @@ function stepEnclosure(st) {
     for (let ci = 1; ci < comps.length; ci++) {   // 0番目（いちばん大きいかたまり）は包囲で降らない
       const comp = comps[ci];
       if (comp.includes(f.capital)) continue;      // 県庁のあるかたまりも降らない
+      if (comp.some(v => st.regions[v].exo)) continue;   // v2.25：最初から飛び地だった所（アラスカなど）は、囲まれても降らない（直接攻められれば取られる）
       const around = new Set(); for (const v of comp) for (const w of M.adj[v]) if (!mine.has(w)) around.add(st.regions[w].owner);
       around.delete(-2);
       if (around.size === 1) { const by = [...around][0]; if (by >= 0) { for (const v of comp) capture(st, v, by); addLog(st, `${f.short}の飛び地（${comp.length}地域）が${st.factions[by].short}に包囲され降った`, f.id); } }
@@ -2069,7 +2182,7 @@ function step(st, dt) {
   for (const r of st.regions) if (r.build) { r.build.left -= dt; if (r.build.left <= 0) { r[r.build.kind] = (r[r.build.kind] || 0) + 1; r.build = null; st.ver = (st.ver || 0) + 1; } }
   stepAttacks(st, dt);
   st.encT = (st.encT || 0) + dt;
-  stepMissiles(st); stepClaims(st, dt); if (st.vs) stepVS(st); if (st.mw) stepMW(st, dt); stepFukai(st, dt);
+  stepMissiles(st); stepClaims(st, dt); stepReserve(st, dt); if (st.vs) stepVS(st); if (st.mw) stepMW(st, dt); stepFukai(st, dt);
   if (st.encT >= 1) { st.encT = 0; snapshot(st); if (!st.pacts) { st.pacts = []; st.requests = []; st.refused = {}; st.betrayed = {}; } stepPacts(st); stepEnclosure(st); for (const f of F) if (f.alive) f.peak = Math.max(f.peak, regionsOf(st, f.id).length); }
   for (const f of F) {
     if (!f.alive || !f.ai) continue;
@@ -2195,7 +2308,7 @@ function checkOver(st) {
 <script>
 // 列島フロント（コア）：画面側に公開する関数（window.Front）
 'use strict';
-G.Front = { MW, mwInfluence, mwBloc, VS, vsFk, vsLand, WORLD_SC, winNeed, fkName, fkNameOf, fkGrp, canAttackFk, wrathStage, wrathTop, barren, winCount, samPlan, standing, WAR_AT, FUKAI, FK, FKD, fkd, fkTroops, fkBand, swallow, devOf, liveN, CONT_JA, WORLD, WORLD_MAPMUL, wrapDx, get SAM_R() { return SAM_R; }, segDist, victoryProgress, autoInvest, buildGain, terrainOf, riverOf, TERRAIN, MOUNTAINS, RIVERS, geoX, geoY, SCENARIOS, scenarioKey, clusterOf, cityPopMul, cityTroopsOf, regionGold, CLUSTER, CITY_TIERS, nukePoints, effPop, canExtend, extendGame, PERKS, perkCost, AS, mapMul, factionMul, FACTION_MUL, canClaim, claim, claimCost, missileCost, MISSILE, SAM_R, SILO_CD, leaderOf, canLaunch, launch, siloFor, pdist, resign, predict, attackFaction, atkCost, sizeOf, DIFF_PTS, score, PACT, pactOf, canPropose, proposePact, answerRequest, breakPact, neighborsOf, inAttack, C, BUILD, DIFF, REGIONS, PREF_REGION, map, laneType, factionDefs, newGame, step, attack, retreat, build, canBuild, buildCost, canAttack, originFor, holdOf, defPer, maxTroops, goldRate, growRate, regionsOf, fcapOf, ccapOf, countB };
+G.Front = { MW, mwInfluence, mwBloc, VS, vsFk, vsLand, WORLD_SC, winNeed, fkName, fkNameOf, fkGrp, canAttackFk, wrathStage, wrathTop, barren, winCount, samPlan, standing, WAR_AT, FUKAI, FK, FKD, fkd, fkTroops, fkBand, swallow, devOf, liveN, CONT_JA, WORLD, WORLD_MAPMUL, wrapDx, get SAM_R() { return SAM_R; }, segDist, victoryProgress, autoInvest, buildGain, terrainOf, riverOf, TERRAIN, MOUNTAINS, RIVERS, geoX, geoY, SCENARIOS, scenarioKey, clusterOf, cityPopMul, cityTroopsOf, regionGold, CLUSTER, CITY_TIERS, nukePoints, effPop, canExtend, extendGame, PERKS, perkCost, AS, mapMul, factionMul, FACTION_MUL, canClaim, claim, claimCost, reserve, unreserve, missileCost, MISSILE, SAM_R, SILO_CD, leaderOf, canLaunch, launch, siloFor, pdist, resign, predict, attackFaction, atkCost, sizeOf, DIFF_PTS, score, PACT, pactOf, canPropose, proposePact, answerRequest, breakPact, neighborsOf, inAttack, C, BUILD, DIFF, REGIONS, PREF_REGION, map, laneType, factionDefs, newGame, step, attack, retreat, build, canBuild, buildCost, canAttack, originFor, holdOf, defPer, maxTroops, goldRate, growRate, regionsOf, fcapOf, ccapOf, countB };
 </script>
 <script>
 // 列島フロント（画面）：画面の共通部品（状態・書式・設定の読み込み）
@@ -2223,7 +2336,7 @@ try { const ps = JSON.parse(localStorage.getItem(PERKSEL_KEY) || 'null'); if (ps
 const savePerkSel = () => { try { localStorage.setItem(PERKSEL_KEY, JSON.stringify(setup.perks)); } catch (e) {} };
 // トロフィー：勝った勢力ごとに、いちばん難しい難しさを記録（🥉やさしい・🥈ふつう・🥇むずかしい・🏆超難、延長戦も勝てば⭐）
 const DIFF_ORDER = ['easy', 'normal', 'hard', 'veryhard'], TROPHY = ['🥉', '🥈', '🥇', '🏆'];
-const scOn = o => !!o.scenario && !(J.world && (o.vsFukai || o.mwar)) && (J.world ? (o.scenario === 'continents' ? ((J.maps.find(m => m[0] === (o.map || 'world')) || [0, 0, []])[2].length >= 2) : !!Fr.WORLD_SC[o.scenario] && (o.map || 'world') === 'world') : (o.map || 'all') === 'all');   // v2.21：世界地図のシナリオは全世界マップだけ   // シナリオが効いているか
+const scOn = o => !!o.scenario && !(J.world && (o.vsFukai || o.mwar)) && (J.world ? (o.scenario === 'continents' ? ((o.map || 'world') !== 'eurasia' && (J.maps.find(m => m[0] === (o.map || 'world')) || [0, 0, []])[2].length >= 2) : !!Fr.WORLD_SC[o.scenario] && (o.map || 'world') === 'world') : (o.map || 'all') === 'all');   // v2.21：世界地図のシナリオは全世界マップだけ   // シナリオが効いているか
 const scTag = o => (J.world && o.vsFukai ? ':VS腐海' : J.world && o.mwar ? ':ミサイル合戦' + (o.wsHist ? ':史実' : '') : '') + (scOn(o) ? ':' + o.scenario + (J.world && o.wsHist && Fr.WORLD_SC[o.scenario] ? ':史実' : '') : '');   // シナリオの記録の区別（世界のシナリオは、バランスと史実を別に記録）
 const trophyKey = (o, key) => (o.map || 'all') + scTag(o) + '|' + key;
 function trophyOf(o, key) { const r = meta.trophies[trophyKey(o, key)]; return r == null ? '' : TROPHY[r]; }
@@ -2676,6 +2789,10 @@ function drawOver(d) {
     ctx.font = `${Math.round(fs * 0.72)}px sans-serif`; const t = kfmt(f.troops);
     if (!replay) { ctx.strokeText(t, p.x, p.y + fs * 0.45); ctx.fillStyle = '#ffe9b0'; ctx.fillText(t, p.x, p.y + fs * 0.45); }   // リプレイ中は兵力を出さない（今の数字なので）
   }
+  // 予約した焼け野原（v2.26）：旗の印
+  if (!replay && !st.spectator) for (const r of st.regions) if (r.resv && r.resv.f === st.player && r.owner === -1) {
+    const q = W2S(J.provs[r.id].x, J.provs[r.id].y), K = uk(); ctx.font = `${Math.round(13 * K)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText('🚩', q.x, q.y - 14 * K);
+  }
   // 腐海の発生カウントダウン：荒廃のかたまりごとに、いちばん荒れた地域にピンクの輪で進み具合を出す
   if (!replay && st.fkWarn) for (const w of st.fkWarn) {
     const q = W2S(J.provs[w.id].x, J.provs[w.id].y), K = uk(), RR = 17 * K, lw = Math.max(0.6, Math.min(1, K));
@@ -2889,7 +3006,7 @@ function renderSel(force) {
     const c = Fr.canClaim(st, f.id, sel);
     h += (o === Fr.FUKAI ? `<div class="small" style="margin-top:4px">🍄 <b>${esc(Fr.fkNameOf(st, sel))}</b>　兵力 <b>${kfmt(Fr.fkTroops(Fr.fkGrp(st, r).S || 0, st, Fr.fkGrp(st, r).F))}</b>・${Fr.fkGrp(st, r).N || 1}地域（この地域を取るには <b>${kfmt(Fr.claimCost(st, sel))}</b>）・この地域の荒廃度${Math.round((r.fd ?? 1) * 100)}%${f ? `・<span class="${(f.wrath || 0) >= 0.3 ? 'bad' : 'dim'}">腐海の怒り（自国）：${Fr.wrathStage(f.wrath || 0)}${Fr.wrathTop(st) === f.id && (f.wrath || 0) > 0 ? '・最も恨まれている' : ''}</span>` : ''}${st.kai && st.kai.length ? `<br>🌊 大海嘯：${st.kai.map(k => esc(st.factions[k.f].short) + 'の首都・' + esc(J.provs[k.cap].name) + 'へ（兵' + kfmt(k.pool) + '）').join('、')}` : ''}<br>兵力が大きいほど、まわりを速く飲み込み、取り返すのに多くの兵が要る（荒廃度が高い土地ほど速く飲まれ、荒廃度0の土地は飲まれない。荒廃度81%以上の土地は約10秒で飲まれる）。飲まれた地域は建物が消え、人口と経済が0になる（取り返しても戻らない）。腐海は時間では弱らない（荒廃度は飲まれた時点のまま）。取り返した土地は不毛な土地として、勝利条件の地域数に数えない。取り返すと、払った兵×1.2の金（上限は戦略核1発ぶん）が手に入る。ただし取り返すほど腐海の怒りがたまり、大海嘯（腐海の軍勢が、いちばん恨まれている国の首都へ押し寄せる）を招く。育った腐海は守りに見合う兵を出して多方面へ進軍し、腐海に囲まれた土地は残さず沈めにくる（勝てない相手には構えない）。ミサイルで焼くと焼け野原に戻るが、荒廃度が上がる。まわりに腐海が残っていればすぐ飲まれ直す（小さいうちなら焼けば消える）。</div><div class="small dim">` : '') + (o === -1 && r.fd === 0 ? `<div class="small" style="margin-top:4px">🌱 <b>不毛な土地</b>：腐海に飲まれたことのある空き地（荒廃度0%）。人口と経済は0のまま、勝利条件の地域数にも数えない。ミサイルで荒れると、また腐海になりうる。</div>` : '') + `<div class="small" style="margin-top:4px">🔥 <b>焼け野原</b>：ミサイルで誰のものでもなくなった土地（荒廃度${Math.round(Fr.devOf(r) * 100)}%・取り直しても人口と経済は戻らない分）。隣に自領があれば、兵を出して取り直せる。</div>
       ${r.claim ? `<div class="small">🚩 ${esc(st.factions[r.claim.f].short)}が取りにいっている（あと${Math.ceil(r.claim.left)}秒）</div>` : ''}${!r.claim && r.prio && st.t < r.prio.until && st.factions[r.prio.f] ? `<div class="small">🚩 ${r.prio.f === st.player ? 'あなた' : esc(st.factions[r.prio.f].short)}が優先権を持っている（あと${Math.ceil(r.prio.until - st.t)}秒）</div>` : ''}
-      <div class="btns">${o === Fr.FUKAI ? fkBtns(r, f) : `<button class="primary" id="bClaim" ${c.ok ? '' : 'disabled'}>🚩 兵${kfmt(Fr.claimCost(st, sel))}で取る${c.ok ? '' : `<br><small>${esc(c.why)}</small>`}</button>`}${st.fukai && st.regions.some(x => x.owner === f.id && x.silo) ? Object.entries(Fr.MISSILE).filter(([k, M_]) => o === -1 ? M_.fukai : !M_.fukai).map(([k, M_]) => { const cl = Fr.canLaunch(st, f.id, sel, k); return `<button data-ms0="${k}" ${cl.ok ? '' : 'disabled'} title="${esc(M_.text)}">${M_.icon} ${o === -1 ? M_.name : M_.name + 'で焼く'}<br><small>${cl.ok || cl.why === '金が足りない' ? '💰' + kfmt(Fr.missileCost(st, f.id, k)) : esc(cl.why)}</small></button>`; }).join('') : ''}</div>` + (o === Fr.FUKAI ? '</div>' : '');
+      <div class="btns">${o === Fr.FUKAI ? fkBtns(r, f) : `<button class="primary" id="bClaim" ${c.ok ? '' : 'disabled'}>🚩 兵${kfmt(Fr.claimCost(st, sel))}で取る${c.ok ? '' : `<br><small>${esc(c.why)}</small>`}</button>`}${o === -1 ? (r.resv && r.resv.f === f.id ? '<button id="bUnresv">🚩 予約をやめる<br><small>予約中（取れるようになったら自動で取る）</small></button>' : '<button id="bResv">🚩 予約<br><small>取れるようになったら自動で取る</small></button>') : ''}${st.fukai && st.regions.some(x => x.owner === f.id && x.silo) ? Object.entries(Fr.MISSILE).filter(([k, M_]) => o === -1 ? M_.fukai : !M_.fukai).map(([k, M_]) => { const cl = Fr.canLaunch(st, f.id, sel, k); return `<button data-ms0="${k}" ${cl.ok ? '' : 'disabled'} title="${esc(M_.text)}">${M_.icon} ${o === -1 ? M_.name : M_.name + 'で焼く'}<br><small>${cl.ok || cl.why === '金が足りない' ? '💰' + kfmt(Fr.missileCost(st, f.id, k)) : esc(cl.why)}</small></button>`; }).join('') : ''}</div>` + (o === Fr.FUKAI ? '</div>' : '');
   } else if (f && o >= 0 && st.vs) {   // VS腐海（v2.23）：国どうしは戦わない
     const E = st.factions[o];
     h += `<div class="small" style="margin-top:4px">相手：<b style="color:${E.color}">${esc(E.name)}</b>　${Fr.regionsOf(st, o).length}地域・腐海から${E.vsTaken || 0}地域を取り返した</div><div class="small dim">🍄 VS腐海モードでは国どうしは戦わない（攻撃・ミサイル・条約なし）。腐海を一緒に押し返す仲間です。</div>`;
@@ -2918,6 +3035,8 @@ function renderSel(force) {
   if ($('#bAtk')) $('#bAtk').onclick = () => doAttack(sel);
   if ($('#bAtkFk')) $('#bAtkFk').onclick = () => doAttack(sel);
   if ($('#bRetFk')) $('#bRetFk').onclick = () => { const ex = fkEx(st.regions[sel], me()); if (ex) { Fr.retreat(st, ex.id); toast('撤退させた（7割が戻る）'); } atkKey = ''; renderAtks(); renderSel(true); };
+  if ($('#bResv')) $('#bResv').onclick = () => { Fr.reserve(st, st.player, sel, st.t + 900); toast('🚩 予約した（取れるようになったら自動で取る）'); renderSel(true); };
+  if ($('#bUnresv')) $('#bUnresv').onclick = () => { Fr.unreserve(st, sel); toast('予約をやめた'); renderSel(true); };
   if ($('#bClaim')) $('#bClaim').onclick = () => { toast(Fr.claim(st, st.player, sel) ? '🚩 焼け野原へ兵を出した' : '取れません'); renderSel(true); };
   document.querySelectorAll('[data-ms0]').forEach(b => b.onclick = () => { const m = Fr.launch(st, st.player, sel, b.dataset.ms0); toast(m ? `${Fr.MISSILE[m.kind].icon} ${Fr.MISSILE[m.kind].name}を発射（${Math.ceil(m.eta - st.t)}秒後に着弾）` : '撃てません'); atkKey = ''; renderAtks(); renderSel(true); renderTop(); });
   if ($('#bRet')) $('#bRet').onclick = () => { const ex = st.attacks.find(a => a.att === st.player && a.def === st.regions[sel].owner); if (ex) { Fr.retreat(st, ex.id); toast('撤退させた（7割が戻る）'); } atkKey = ''; renderAtks(); renderSel(true); };
@@ -2997,10 +3116,13 @@ window.addEventListener('keydown', e => {
 });
 window.addEventListener('resize', () => { resize(); });
 $('#bMenu').onclick = () => { const m = $('#menu'); m.style.display = m.style.display === 'flex' ? 'none' : 'flex'; };
+$('#bRep').onclick = () => { if (canReplay()) startReplay(); };
 $('#bAuto').onclick = () => showAuto();
 document.querySelectorAll('#menu [data-m]').forEach(b => b.onclick = () => {
   $('#menu').style.display = 'none';
   if (b.dataset.m === 'hist') showHistory(); if (b.dataset.m === 'code') showCode();
+  if (b.dataset.m === 'replay') { if (canReplay()) startReplay(); else toast('リプレイできるゲームがありません'); }   // v2.25：「盤面を見る」のあとでも見られる
+  if (b.dataset.m === 'result') { if (st && st.over) showOver(true); else toast('まだ終わっていません'); }
   if (b.dataset.m === 'resign') { if (!st || st.over || st.spectator) { toast('投了できるゲームがありません'); return; } const f = me(); overlay(`<h2>投了</h2><p>ここで投了して、戦歴ポイントを確定します。</p><p class="small">最大版図 ${Math.max(f.peak, Fr.regionsOf(st, f.id).length)}地域・倒した勢力 ${(st.elim || []).filter(e => e.by === st.player).length} → <b>${Fr.score(st)}pt</b>（勝利の150ptは入りません）</p>`, [{ label: '投了する', primary: true, fn: () => { Fr.resign(st); save(); } }, { label: 'やめる' }], true); }
   if (b.dataset.m === 'new') showSetup(); if (b.dataset.m === 'all') fitAll(); if (b.dataset.m === 'help') overlay(HELP(), [{ label: '閉じる', primary: true }], true);
 });
@@ -3049,11 +3171,12 @@ function autoTick() {   // 続ける設定のとき、約1秒ごとに空いた�
   if (!autoSet.keep || !st || st.spectator || st.over || paused) return;
   if (Fr.autoInvest(st, me().id, autoSet.mode, autoSet.reserve, autoSet.fukai, autoSet.sam === true).length) { selKey = ''; }
 }
+let ovWas = null;   // 開いたままダイアログを作り直したとき（自動投資の項目を切り替えたときなど）も、最初に開く前の一時停止の状態を覚えておく（v2.27）
 function overlay(html, buttons, keep) {   // keep：閉じたら開く前の一時停止の状態に戻す（ゲーム中に開くダイアログ用、v2.20）
-  const el = $('#overlay'), was = paused; paused = true;
+  const el = $('#overlay'), was = el.style.display === 'flex' && ovWas !== null ? ovWas : paused; ovWas = was; paused = true;
   $('#ovbox').innerHTML = html + `<div class="btns" style="margin-top:12px">${buttons.map((b, i) => `<button data-ov="${i}" class="${b.primary ? 'primary' : ''}">${b.label}</button>`).join('')}</div>`;
   el.style.display = 'flex'; $('#ovbox').scrollTop = 0;
-  buttons.forEach((b, i) => { $(`[data-ov="${i}"]`).onclick = () => { el.style.display = 'none'; if (st && !st.over) paused = keep ? was : false; if (b.fn) b.fn(); renderTop(); }; });
+  buttons.forEach((b, i) => { $(`[data-ov="${i}"]`).onclick = () => { el.style.display = 'none'; ovWas = null; if (st && !st.over) paused = keep ? was : false; if (b.fn) b.fn(); renderTop(); }; });
   return $('#ovbox');
 }
 function showSetup() {
@@ -3075,12 +3198,12 @@ function showSetup() {
         <button data-pu="${k}" ${meta.points >= Fr.perkCost(nx) ? '' : 'disabled'}>上限+1（${Fr.perkCost(nx)}pt）</button></div></div>`; }).join('')}</div>`}
     ${setup.spectator ? '' : `<h4>勢力</h4>${Object.entries(by).map(([g, ds]) => `<div class="small dim" style="margin-top:6px">${esc(g)}</div><div class="chips">${ds.map(d => `<button data-fk="${d.key}" class="${setup.playerKey === d.key ? 'on' : ''}">${esc(d.short)}${setup.spectator ? '' : trophyOf(setup, d.key)}${(() => { const m = facMulFor(d.key); return m != null && !setup.spectator ? `<small> ×${m}</small>` : ''; })()}</button>`).join('')}</div>`).join('')}`}`;
   const modeSw = window.FRONT_MODE ? `<div class="chips"><button data-mode="jp" class="${J.world ? '' : 'on'}">🗾 日本列島・東アジア</button><button data-mode="world" class="${J.world ? 'on' : ''}">🌍 全世界</button></div><div class="small dim">戦歴ポイントと引き継ぎは共通です（切り替えると読み込み直します。途中のゲームは地図ごとに別々に残ります）。</div>` : '';
-  const wm = J.world && J.maps.find(m => m[0] === setup.map), wsc = wm && wm[2].length >= 2;
+  const wm = J.world && J.maps.find(m => m[0] === setup.map), wsc = wm && wm[2].length >= 2 && setup.map !== 'eurasia';   // v2.25：ユーラシアには「開始の配置」の選択はない
   const box = overlay(J.world ? modeSw + `<h2>世界フロント</h2>
     <p class="small">列島フロントの世界地図版。国ごとに1つの勢力で、兵力は国全体で1つ。攻撃に出す割合を決めて、敵の地域をタップするだけ。地域に都市・工場・港・防衛拠点を建てて国を育てます。全地域の8割を取れば勝ち。地図は左右がつながっています。</p>
     <h4>モード</h4><div class="chips"><button data-vs="0" class="${!setup.vsFukai && !setup.mwar ? 'on' : ''}">⚔ 通常</button><button data-vs="1" class="${setup.vsFukai ? 'on' : ''}">🍄 VS腐海</button><button data-vs="2" class="${setup.mwar && !setup.vsFukai ? 'on' : ''}">🚀 ミサイル合戦（冷戦）</button></div>
     ${setup.mwar && !setup.vsFukai ? `<div class="chips" style="margin-top:5px"><button data-wsh="0" class="${!setup.wsHist ? 'on' : ''}">⚖ バランス<br><small>東側の国力×${Fr.WORLD_SC.mwar.groups[1][3]}</small></button><button data-wsh="1" class="${setup.wsHist ? 'on' : ''}">📜 史実<br><small>補正なし</small></button></div>` : ''}
-    <div class="small dim">${setup.mwar && !setup.vsFukai ? `全世界マップ。西側と東側の二大陣営（ほかの国は中立国）。全面戦争（DEFCON 1）になるまで、西側と東側は陸で戦えず条約も結べない。争う手段はミサイルと、中立国の取り合い（代理戦争）。ミサイルと基地は${Math.round(Fr.MW.cost * 100)}%の値段で、装填も速い。陣営どうしでミサイルを撃つと緊張がたまり、DEFCON が 5→1 と上がる（時間で下がる）。DEFCON 2 で戦略核が解禁、DEFCON 1 で全面戦争（戻らない）。戦略核を撃ち込まれた CPU は必ず撃ち返す。${Math.round(Fr.MW.T / 60)}分たった時点で影響力（地域の割合＋収入の割合）がいちばん大きい勢力の勝ち。` : setup.vsFukai ? `国どうしは戦わず（攻撃・ミサイルの撃ち合いなし）、人類で腐海と戦います。腐海は最初から国の大きさに比例して置かれます（${Fr.VS.minN}地域未満の小国には置かない）。腐海から取り返した土地がそのまま国の成長に。腐海を一掃すれば勝ち、自国が滅ぶか腐海が陸地の${Math.round(Fr.VS.lose * 100)}%を覆えば負け。🌿浄化ミサイル（腐海を弱めながら焼け野原に戻す）が使えます。` : 'ふつうの対戦。'}</div>
+    <div class="small dim">${setup.mwar && !setup.vsFukai ? `全世界マップ。西側と東側の二大陣営（ほかの国は中立国）。全面戦争（DEFCON 1）になるまで、西側と東側は陸で戦えず条約も結べない。争う手段はミサイルと、中立国の取り合い（代理戦争）。ミサイルと基地は${Math.round(Fr.MW.cost * 100)}%の値段で、装填も速い。陣営どうしでミサイルを撃つと緊張がたまり、DEFCON が 5→1 と上がる（時間で下がる）。DEFCON 2 で戦略核が解禁、DEFCON 1 で全面戦争（戻らない）。戦略核を撃ち込まれた CPU は必ず撃ち返す。${Math.round(Fr.MW.T / 60)}分たった時点で影響力（地域の割合＋収入の割合）がいちばん大きい勢力の勝ち。` : setup.vsFukai ? `国どうしは戦わず（攻撃・ミサイルの撃ち合いなし）、人類で腐海と戦います。最初から、陸続きのまとまった地域（大陸の一部など。陸地の${Math.round(Fr.VS.sink.easy * 100)}〜${Math.round(Fr.VS.sink.veryhard * 100)}%、強さで変わる）が国ごとまるごと腐海に沈んだ状態で始まります（沈んだ国は最初からいません）。そのあと、腐海の海岸線から波が押し寄せます。腐海から取り返した土地がそのまま国の成長に。腐海を一掃すれば勝ち、自国が滅ぶか腐海が陸地の${Math.round(Fr.VS.lose * 100)}%を覆えば負け。🌿浄化ミサイル（腐海を弱めながら焼け野原に戻す）が使えます。` : 'ふつうの対戦。'}</div>
     <h4>マップ</h4><div class="chips">${J.maps.map(m => `<button data-mp="${m[0]}" class="${setup.map === m[0] ? 'on' : ''}">${esc(m[1])}<br><small>${Fr.factionDefs(J, { map: m[0] }).length}か国${m[0] === 'world' ? '（重い）' : ''}</small></button>`).join('')}</div>
     ${wsc && !setup.vsFukai && !setup.mwar ? (() => {   // 開始の配置：各国・大陸ごと、全世界マップでは陣営シナリオも（v2.21）
       const wsOK = setup.map === 'world', cur = setup.scenario === 'continents' || (wsOK && Fr.WORLD_SC[setup.scenario]) ? setup.scenario : '';
@@ -3152,14 +3275,15 @@ function showOver(again) {
   if (!again) st.lastTrophy = giveTrophy();
   overlay(`<h2>${st.over.win ? (st.spectator ? '決着' : '🎉 勝利') : st.over.resign ? '🏳 投了' : '敗北'}</h2><p>${esc(st.over.text)}（${mmss(st.over.t)}）</p>${st.lastTrophy ? `<p><b>${esc(st.lastTrophy)}</b></p>` : ''}${warLine()}
     ${f ? `<p class="small">最大版図：${f.peak}地域・倒した勢力：${(st.elim || []).filter(e => e.by === st.player).length}</p>
-    <p>戦歴ポイント：<b>+${add}</b>（このゲーム ${st.awarded}pt・累計 ${meta.points}pt）<br><span class="small">倍率：難しさ×${Fr.DIFF_PTS[st.diff] || 1}・マップ×${Fr.mapMul(st)}・勢力×${Fr.factionMul(st, st.player)}</span><br><span class="small dim">ポイントは新しいゲームの画面で、強化項目の上限レベルを上げるのに使えます。</span></p>` : ''}`, (st.over.win && Fr.canExtend(st) ? [{ label: '⏩ 延長戦（' + extNames() + 'を追加）', primary: true, fn: startExtension }] : []).concat([{ label: '新しいゲーム', primary: !(st.over.win && Fr.canExtend(st)), fn: showSetup }, { label: '盤面を見る' }]).concat(st.rep && st.rep.ev.length ? [{ label: '🎞 リプレイ', fn: startReplay }] : []));
+    <p>戦歴ポイント：<b>+${add}</b>（このゲーム ${st.awarded}pt・累計 ${meta.points}pt）<br><span class="small">倍率：難しさ×${Fr.DIFF_PTS[st.diff] || 1}・マップ×${Fr.mapMul(st)}・勢力×${Fr.factionMul(st, st.player)}</span><br><span class="small dim">ポイントは新しいゲームの画面で、強化項目の上限レベルを上げるのに使えます。</span></p>` : ''}`, (st.over.win && Fr.canExtend(st) ? [{ label: '⏩ 延長戦（' + extNames() + 'を追加）', primary: true, fn: startExtension }] : []).concat([{ label: '新しいゲーム', primary: !(st.over.win && Fr.canExtend(st)), fn: showSetup }, { label: '盤面を見る' }]).concat(st.rep && st.rep.ev.length ? [{ label: '🎞 リプレイ', fn: () => startReplay(true) }] : []));
 }
 // リプレイ：記録した持ち主の変化を、8〜20秒に縮めて早送りで流す（地図をタップすると終了）
 let replay = null, autoT = 0;
-function startReplay() {
+const canReplay = () => !!(st && st.over && st.rep && st.rep.ev.length && !replay);   // v2.25：ゲームが終わっていて、記録があるとき
+function startReplay(reopen) {   // reopen：リプレイが終わったら結果の画面に戻る（結果の画面から始めたとき）
   const R = st.rep; if (!R) return;
   fitAll();
-  replay = { real: st.regions.map(r => r.owner), scar: st.regions.map(r => r.scar), k: 0, t: 0, T: st.over ? st.over.t : st.t, hold: 0 };
+  replay = { reopen: !!reopen, real: st.regions.map(r => r.owner), scar: st.regions.map(r => r.scar), k: 0, t: 0, T: st.over ? st.over.t : st.t, hold: 0 };
   replay.dur = Math.max(8, Math.min(20, replay.T / 60));
   st.regions.forEach((r, i) => { r.owner = R.o0[i]; r.scar = undefined; });
   sel = null; renderSel(true); st.ver++;
@@ -3193,9 +3317,10 @@ function stepReplay(dt) {
 }
 function stopReplay() {
   if (!replay) return;
+  const reopen = replay.reopen;
   st.regions.forEach((r, i) => { r.owner = replay.real[i]; r.scar = replay.scar[i]; });
   replay = null; st.ver++; $('#rp').style.display = 'none';
-  if (st.over) showOver(true);
+  if (st.over && reopen) showOver(true);
 }
 function extNames() { const o = st.opts || {}; return [!o.sakhalin && '樺太・千島', !o.korea && '朝鮮半島', !o.china && '極東ロシア・中国・台湾'].filter(Boolean).join('・'); }
 function startExtension() {
@@ -3354,6 +3479,8 @@ const HELP = () => `<h2>遊び方</h2>
 </ul></details>
 <details><summary>航路と海峡</summary><ul>
 <li>水色の破線＝航路：港がないと海越しの攻撃が遅く、守りも固い</li>
+<li>航路・川をまたぐ攻撃・「取る」・大海嘯の一歩は、距離が長いほど時間がかかる（100kmまでは変わらず、400kmごとに+1倍、最大5倍）</li>
+<li>多正面のデバフ：30秒以内に攻めた勢力が2つ以上あると、攻撃の損が+15%ずつ（最大+45%）。自分を攻めている相手と腐海は数えない</li>
 <li>橙色の破線＝海峡（青函・関門・アクアライン・明石など実在の橋・トンネル）：陸と同じように攻められる</li>
 <li>どちらも陸続きではないので、戦略核の弾頭は越えない</li>
 </ul></details>
@@ -3396,7 +3523,7 @@ const HELP = () => `<h2>遊び方</h2>
 <details><summary>包囲</summary><ul>
 <li>県庁のあるかたまりとも、いちばん大きいかたまりともつながっていない飛び地が対象</li>
 <li>その飛び地が1つの勢力に囲まれると、その勢力に降る</li>
-<li>本体は包囲では降りない</li>
+<li>本体は包囲では降りない（世界地図では、最初から本土と陸続きでない飛び地——アラスカなど——も、囲まれただけでは降りない。直接攻められれば取られる）</li>
 <li>県庁が落ちると、いちばん大きいかたまりの中で人口最大の地域へ移る</li>
 </ul></details>
 <details><summary>勝利</summary><ul>
@@ -3431,7 +3558,7 @@ const HELP = () => `<h2>遊び方</h2>
 <details><summary>シナリオ</summary><ul>
 <li>全国マップで選べる開始配置：東西決戦・三国鼎立・首都圏 vs 地方・北海道独立</li>
 <li>世界の全世界マップ：冷戦の三つ巴（西側・東側・第三世界）・第二次世界大戦（連合国 vs 枢軸国、ほかは中立国）・北半球 vs 南半球・旧大陸 vs 新大陸。勝利条件はふつうと同じ。「⚖ バランス」は弱い陣営に国力補正をかけ、「📜 史実」は補正なしで国の力そのまま</li>
-<li>🍄 VS腐海モード（世界地図）：国どうしは戦わず、人類で腐海と戦う。腐海は最初から国の大きさに比例して置かれる。腐海を一掃すれば勝ち、自国が滅ぶか腐海が陸地の5割を覆えば負け。腐海から取り返した地域の数が上の表示に出る</li>
+<li>🍄 VS腐海モード（世界地図）：国どうしは戦わず、人類で腐海と戦う。最初から、陸続きのまとまった地域（大陸の一部など。陸地の1〜3割）が国ごとまるごと腐海に沈んだ状態で始まり（沈んだ国はいない）、そこから波で押し寄せる。腐海を一掃すれば勝ち、自国が滅ぶか腐海が陸地の5割を覆えば負け。腐海から取り返した地域の数が上の表示に出る</li>
 <li>🌿 浄化ミサイル（VS腐海だけ）：腐海を焼け野原に戻し、荒廃度を下げる（普通のミサイルで焼くと逆に強くなる）。まわりの同じ腐海も弱め、その腐海の兵力を一時的に15%削る。浄化した土地は90秒侵食されない。腐海戦で攻めている地域に撃てば、攻撃軍がそのまま取りにいく</li>
 <li>🚀 ミサイル合戦（冷戦）モード（世界地図）：西側と東側の二大陣営、ほかは中立国。全面戦争（DEFCON 1）までは陣営どうしは陸で戦えず、ミサイルと中立国の取り合いで争う。ミサイルと基地は割安で装填も速い。陣営どうしで撃つと緊張がたまって DEFCON が上がり、2 で戦略核が解禁、1 で全面戦争（戻らない）。戦略核を撃ち込まれた CPU は必ず撃ち返す。45分で影響力（地域の割合＋収入の割合）がいちばん大きい勢力の勝ち</li>
 <li>ほかのシナリオ勢力をすべて倒せば勝ち</li>
@@ -3515,6 +3642,7 @@ function loop(now) {
   if (st && replay) stepReplay(dt);
   autoT = (autoT || 0) + dt; if (autoT > 1) { autoT = 0; autoTick(); }
   { const ba = $('#bAuto'); if (ba) ba.classList.toggle('on', !!autoSet.keep); }
+  { const cr = canReplay(), br = $('#bRep'), mr = $('#mReplay'), mo = $('#mResult'); if (br) br.style.display = cr ? '' : 'none'; if (mr) mr.style.display = cr ? '' : 'none'; if (mo) mo.style.display = st && st.over ? '' : 'none'; }   // 終わったら、上のバーにリプレイのボタンを出す（v2.25）
   if (st) {
     draw(); pumpNews();
     uiT += dt; if (uiT > 0.25 && !(pressT && now - pressT < 2500)) { uiT = 0; renderTop(); renderBoard(); renderAtks(); renderRatioVal(); renderSel(); }
