@@ -1,0 +1,54 @@
+// 列島フロント（画面）：ループ・セーブ・起動
+'use strict';
+/* ---- ループ ---- */
+function renderAll(force) { renderTop(); renderBoard(); renderRatio(); renderAtks(); renderSel(force); }
+let last = performance.now(), acc = 0, uiT = 0, saveT = 0, pressT = 0;
+// 画面の部品を押している間は、定期の作り直しを止める（指を離す前にボタンが差し替わってタップが消えるのを防ぐ）
+document.addEventListener('pointerdown', e => { if (e.target !== cv) pressT = performance.now(); }, true);
+const unpress = () => setTimeout(() => { pressT = 0; }, 80);
+document.addEventListener('pointerup', unpress, true); document.addEventListener('pointercancel', unpress, true);
+// 通知（被害・戦果・迎撃・条約・腐海の接近）：画面の左上に数秒出す
+let newsFor = null, newsSeen = 0;
+function pumpNews() {
+  const box = $('#news'); if (!box) return;
+  if (newsFor !== st) { newsFor = st; newsSeen = st.newsN || 0; box.innerHTML = ''; return; }
+  if (replay || st.spectator) return;
+  for (const n of st.news || []) {
+    if (n.id <= newsSeen) continue; newsSeen = n.id;
+    const el = document.createElement('div'); el.className = 'nw ' + n.kind; el.textContent = n.text; box.appendChild(el);
+    while (box.children.length > 5) box.removeChild(box.firstChild);
+    setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 600); }, n.kind === 'bad' ? 12000 : 8000);
+  }
+}
+function loop(now) {
+  const dt = Math.min(0.25, (now - last) / 1000); last = now;
+  if (st && !paused && !st.over) {
+    acc += dt * speed;
+    let n = 0;
+    while (acc >= 0.1 && n < 12) { Fr.step(st, 0.1); acc -= 0.1; n++; }
+    if (n >= 12) acc = 0;
+  }
+  if (st && replay) stepReplay(dt);
+  autoT = (autoT || 0) + dt; if (autoT > 1) { autoT = 0; autoTick(); }
+  { const ba = $('#bAuto'); if (ba) ba.classList.toggle('on', !!autoSet.keep); }
+  { const cr = canReplay(), br = $('#bRep'), mr = $('#mReplay'), mo = $('#mResult'); if (br) br.style.display = cr ? '' : 'none'; if (mr) mr.style.display = cr ? '' : 'none'; if (mo) mo.style.display = st && st.over ? '' : 'none'; }   // 終わったら、上のバーにリプレイのボタンを出す（v2.25）
+  if (st) {
+    draw(); pumpNews();
+    uiT += dt; if (uiT > 0.25 && !(pressT && now - pressT < 2500)) { uiT = 0; renderTop(); renderBoard(); renderAtks(); renderRatioVal(); renderSel(); }
+    saveT += dt; if (saveT > 15) { saveT = 0; save(); }
+    if (st.over && !overShown) showOver();
+  }
+  requestAnimationFrame(loop);
+}
+function save() { if (replay) return; try { localStorage.setItem(SAVE_KEY, JSON.stringify(st, (k, v) => (k === 'J' || k === 'cnt' ? undefined : v))); } catch (e) {} }
+function migrateFk(o) { for (const r of o.regions) { if (r.pure) { r.pure = false; if (r.fd == null) r.fd = 0; } if (r.owner === Fr.FUKAI && r.fd == null) r.fd = 1; } }   // 旧セーブ：浄化済みの土地は荒廃度0の空き地として読む
+function migrateBloc(o) { if (o.mw && !o.blocs) { o.blocs = [{ name: '西側諸国', short: '西側' }, { name: '東側諸国', short: '東側' }]; for (const f of o.factions) f.al = f.key === 's:mwar:西側' ? 0 : f.key === 's:mwar:東側' ? 1 : -1; } }   // v2.28 のミサイル合戦のセーブ（陣営を1国にまとめていた）：同盟の形に直す。陣営は1国のままなので、そのまま続けられる
+function load() { try { const o = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); if (o && o.regions && o.regions.length === J.provs.length) { o.J = J; migrateFk(o); migrateBloc(o); return o; } } catch (e) {} return null; }
+document.addEventListener('visibilitychange', () => { if (document.hidden && st) save(); });
+
+resize();
+const saved = load();
+if (saved && !saved.over) { st = saved; fitHome(); renderAll(true); paused = true; overlay('<h2>' + TITLE + '</h2><p>前回の続きがあります。</p>', [{ label: '続きから', primary: true }, { label: '新しいゲーム', fn: showSetup }]); }
+else { st = Fr.newGame(J, { ...setup, spectator: true }); fitAll(); renderAll(true); showSetup(); }
+window.__front = { st: () => st, view, sel: () => sel, startReplay, replay: () => replay };
+requestAnimationFrame(loop);

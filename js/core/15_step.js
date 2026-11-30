@@ -1,0 +1,51 @@
+// 列島フロント（コア）：1コマの進行
+'use strict';
+/* ---- 進行 ---- */
+function step(st, dt) {
+  if (st.over) return;
+  st.t += dt;
+  const F = st.factions;
+  st.cnt = F.map(() => 0); for (const r of st.regions) if (r.owner >= 0) st.cnt[r.owner]++;
+  for (const f of F) {
+    if (!f.alive) continue;
+    const mx = maxTroops(st, f.id), ia = inAttack(st, f.id);
+    f.troops = Math.max(0, Math.min(mx - ia, f.troops + growRate(st, f.id, mx, ia) * dt));
+    f.gold += goldRate(st, f.id) * dt;
+  }
+  for (const r of st.regions) if (r.build) { r.build.left -= dt; if (r.build.left <= 0) { r[r.build.kind] = (r[r.build.kind] || 0) + 1; r.build = null; st.ver = (st.ver || 0) + 1; } }
+  stepAttacks(st, dt);
+  st.encT = (st.encT || 0) + dt;
+  stepMissiles(st); stepClaims(st, dt); stepReserve(st, dt); if (st.vs) stepVS(st); if (st.mw) stepMW(st, dt); stepFukai(st, dt);
+  if (st.encT >= 1) { st.encT = 0; snapshot(st); if (!st.pacts) { st.pacts = []; st.requests = []; st.refused = {}; st.betrayed = {}; } stepPacts(st); stepEnclosure(st); if (st.fukai) stepIsolated(st); if (st.blocs) stepBlocs(st); for (const f of F) if (f.alive) f.peak = Math.max(f.peak, regionsOf(st, f.id).length); }
+  for (const f of F) {
+    if (!f.alive || !f.ai) continue;
+    f.think -= dt;
+    if (f.think <= 0) { const D_ = DIFF[st.diff] || DIFF.normal; f.think = D_.think[0] + rnd() * (D_.think[1] - D_.think[0]); aiDiplomacy(st, f.id); aiThink(st, f.id); }
+  }
+  checkOver(st);
+}
+// 被害（焼け野原の跡）を反映した人口
+const effPop = (st, rid) => st.J.provs[rid].pop * (st.regions[rid].scar ?? 1);
+
+// 同盟の共同の目標（v2.29）：20秒ごとに、同盟ごとに「みんなで攻める国」を1つ決める。CPUの攻撃・ミサイルの狙いがその国に寄る。
+//   プレイヤーの同盟は、プレイヤーが攻めている相手に合わせる。ほかは、同盟の国と多く接していて弱い敵（一位の同盟の国は優先）。ミサイル合戦の全面戦争前は、陸の目標を中立国に、ミサイルの目標を相手の同盟にする
+function stepBlocs(st) {
+  if (st._btT !== undefined && st.t < st._btT) return; st._btT = st.t + 20;
+  st.bt = st.bt || {};
+  st.blocs.forEach((b, al) => {
+    const mem = st.factions.filter(f => f.alive && f.al === al).map(f => f.id);
+    if (!mem.length) { delete st.bt[al]; return; }
+    const foe = o => st.factions[o].alive && !allied(st, mem[0], o) && !(st.mw && st.defcon > 1 && mwRivals(st, mem[0], o));   // 陸で攻める相手になりうるか
+    let land = -1;
+    if (!st.spectator && st.factions[st.player].al === al) { const a = st.attacks.find(x => x.att === st.player && x.def >= 0 && st.factions[x.def].alive && foe(x.def)); if (a) land = a.def; }
+    if (land < 0) {
+      const sc = new Map();
+      for (const m of mem) for (const o of neighborsOf(st, m)) if (foe(o) && !pactOf(st, m, o)) sc.set(o, (sc.get(o) || 0) + 1);
+      const prev = st.bt[al] ? st.bt[al].f : -1; let bv = -1;
+      for (const [o, n] of sc) { const v = n / (maxTroops(st, o) + 300) * (isLead(st, o) ? 2 : 1) * (o === prev ? 1.4 : 1); if (v > bv) { bv = v; land = o; } }
+    }
+    let mis = land;
+    if (st.mw) { let bm = -1; for (const f of st.factions) if (f.alive && mwRivals(st, mem[0], f.id)) { const v = maxTroops(st, f.id); if (v > bm) { bm = v; mis = f.id; } } }
+    st.bt[al] = { f: land, m: mis };
+  });
+}

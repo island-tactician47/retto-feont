@@ -1,0 +1,232 @@
+// 列島フロント（コア）：新しいゲームの作成
+'use strict';
+/* ---- 新しいゲーム ---- */
+function newGame(J, opts = {}) {
+  const M = map(J);
+  if (!J.world) { const sc0 = opts.map !== 'region' && opts.map !== 'kanto' && opts.scenario && SCENARIOS[opts.scenario]; if (sc0) opts = { ...opts, korea: opts.korea || !!sc0.korea, china: opts.china || !!sc0.china, sakhalin: opts.sakhalin || !!sc0.sakhalin }; }   // 朝鮮半島を含むシナリオ
+  const defs = factionDefs(J, opts);
+  const prefOwner = {};
+  const st = { J, t: 0, opts, diff: opts.difficulty || 'normal', spectator: !!opts.spectator, player: -1, over: null, log: [], attacks: [], nextAtk: 1, pacts: [], requests: [], refused: {}, betrayed: {}, noPact: opts.noPact === true, fukai: !!J.world && (opts.fukai !== false || !!opts.vsFukai), vs: !!J.world && !!opts.vsFukai, mw: !!J.world && !!opts.mwar && !opts.vsFukai, defcon: 5, tension: 0 };   // mw：ミサイル合戦（v2.24）   // vs：VS腐海モード（v2.23）
+  st.factions = defs.map((d, i) => ({ id: i, key: d.key, name: d.name, short: d.short, group: d.group, color: PALETTE[i % PALETTE.length], prefs: d.prefs, capital: d.cap, alive: true, troops: 0, gold: 300, ai: true, think: rnd() * 2, persona: ['攻め', '慎重', '守り'][i % 3], china: d.china || null, peak: 0, scMul: d.scMul || 1, ...(defs.blocs ? { al: d.al ?? -1 } : {}) }));
+  if (defs.blocs) st.blocs = defs.blocs.map(b => ({ ...b }));   // v2.29：同盟（陣営）。faction.al が陣営の番号（-1は中立国）
+  st.factions.forEach(f => f.prefs.forEach(p => { prefOwner[p] = f.id; }));
+  const extraOwner = {}; defs.forEach((d, i) => (d.extraProvs || []).forEach(r => { extraOwner[r] = i; }));   // シナリオで県の一部だけ別の勢力に入れる地域
+  st.regions = J.provs.map(p => ({ id: p.id, owner: extraOwner[p.id] ?? prefOwner[p.pref] ?? -2, city: 0, factory: 0, port: 0, post: 0, silo: 0, sam: 0, build: null }));
+  if (J.world) { const conts = new Set(worldMap(J, opts)[2]); for (const r of st.regions) if (!conts.has(J.provs[r.id].cont)) r.owner = -2; }
+  const SC = !J.world && opts.map !== 'region' && opts.map !== 'kanto' && opts.scenario && SCENARIOS[opts.scenario];
+  const pk = J.world ? (opts.playerKey || (defs.some(d => d.key === 'wJPN') ? 'wJPN' : (defs.find(d => /^h\d\d:JP$/.test(d.key)) || defs[0]).key)) : opts.playerKey || (SC ? scenarioKey(opts.scenario, SC.groups[SC.def]) : opts.map === 'region' ? 'g:関東' : 'p13');
+  const pi = st.factions.findIndex(f => f.key === pk);
+  if (!st.spectator && pi >= 0) { st.player = pi; st.factions[pi].ai = false; }
+  else { st.spectator = true; st.player = Math.max(0, st.factions.findIndex(f => f.key === 'p13' || f.key === 'g:関東' || (SC && f.key === scenarioKey(opts.scenario, SC.groups[0])))); }
+  assignColors(st);
+  for (const f of st.factions) { f.mx0 = maxTroops(st, f.id); f.troops = f.mx0 * 0.5; f.peak = regionsOf(st, f.id).length; }
+  st.rep = { o0: st.regions.map(r => r.owner), ev: [] };
+  st.factions.forEach(f => { f.start = st.regions.filter(r => r.owner === f.id).length; });   // リプレイ用：開始時の持ち主と、持ち主が変わるたびの [時刻, 地域, 新しい持ち主]
+  st.items = []; st.elim = []; st.awarded = 0; st.missiles = []; st.nextMis = 1; st.hate = {};
+  if (!st.spectator) applyPerks(st, st.player, opts.perks || {});
+  st.activeN = st.regions.filter(r => r.owner >= 0).length;
+  addLog(st, st.spectator ? '観戦を始めた' : `${st.factions[st.player].name}として戦いを始めた`);
+  if (J.world) for (const f of st.factions) {   // v2.25（世界地図だけ。日本地図は結果を変えない）：最初から本土（県庁のかたまり）と陸続きでない飛び地（アラスカなど）に印。包囲で降らない
+    const comps = compsOf(st, regionsOf(st, f.id).map(r => r.id)), main = comps.find(c => c.includes(f.capital)) || comps[0];
+    for (const c of comps) if (c !== main) for (const id of c) st.regions[id].exo = true;
+  }
+  if (st.vs) vsSeed(st);   // VS腐海（v2.23）：最初から腐海を置く
+  return st;
+}
+// 隣り合う勢力が似た色にならないよう塗り分け
+function applyPerks(st, f, perks) {
+  const fa = st.factions[f], L = k => Math.max(0, Math.round(perks[k] || 0));
+  st.perks = {}; for (const k in PERKS) if (L(k)) st.perks[k] = L(k);
+  fa.goldMul = 1 + L('gold') * 0.0125; fa.growMul = 1 + L('grow') * 0.0125; fa.capMul = 1 + L('cap') * 0.0125;   // v1.8：1段階あたり半分
+  fa.buildGrow = 2 - 0.8 * AS(L('build')); fa.buildTime = 4 - 2.5 * AS(L('speed'));
+  fa.atkMul = 1 - 0.5 * AS(L('atk')); fa.defMul = 1 + AS(L('def'));
+  fa.misMul = 1 - AS(L('mis')) / 3;   // v1.8：割引は最大1/3（値段の2/3まで）
+  fa.samBoost = AS(L('sam'));   // v2.18：前の行のコメントに入っていて効いていなかったのを修正
+  fa.gold += L('fund') * 125;
+  fa.troops = maxTroops(st, f) * (0.5 + 0.5 * AS(L('start')));
+}
+// マップの倍率（広いほど・敵が多いほど高い）と、勢力の倍率（弱い所から勝つほど高い）
+const WORLD_MAPMUL = { world: 25, eurasia: 12, asia: 8.5, africa: 7, europe: 4, namerica: 3, samerica: 3.2, oceania: 1, antarctica: 1 };
+// VS腐海モード（v2.23、世界地図）：国どうしは戦わず（攻撃・ミサイルの撃ち合いなし）、人類で腐海と戦う。
+//   勝ち：腐海を一掃する。負け：自国が滅ぶか、腐海が陸地の VS.lose（5割）を覆う。最初から、陸続きのまとまった地域が国ごとまるごと沈んでいる（vsSeed、v2.25）。
+//   腐海から取り返した土地がそのまま国の成長になる（国どうしで食べ合えない）
+//   腐海は波で押し寄せる（VS.waves 回、VS.waveT 秒ごと、波ごとに数と強さが増す。8割は、すでにある腐海に接する地域から）。最後の波のあとで一掃すれば勝ち
+const VS = { per: { easy: 60, normal: 35, hard: 25, veryhard: 18 }, minN: 8, blob: 5, dev: 0.7, lose: 0.5,
+  waves: { easy: 3, normal: 4, hard: 5, veryhard: 6 }, waveT: 360, warn: 30, waveN: 0.25, waveGrow: 0.5, waveDev: 0.05,
+  pfSelf: 0.4, pfNb: 0.7, pfF: 0.15, immune: 90,
+  sink: { easy: 0.10, normal: 0.15, hard: 0.20, veryhard: 0.25 }, sinkDev: [0.6, 0.95] };   // sink：最初から沈んでいる陸地の割合（v2.25）、sinkDev：沈んだ土地の荒廃度の範囲   // 浄化ミサイル：着弾地の荒廃度×0.4、まわりの同じ腐海×0.7、その腐海の充足率−15%、90秒は侵食されない
+// 最初から沈んでいる地域（v2.25）：国を単位に、陸続きのひとかたまり（大陸やまとまった地域）がまるごと腐海に沈んだ状態で始まる。
+//   沈む割合は VS.sink（陸地の何割か）。自分の国は沈まない。自分の国に隣り合う（航路でつながる）国から沈め、最初から腐海と接して戦えるようにする。
+//   沈んだ国は滅亡扱い（その国の勢力は最初からいない）。荒廃度は VS.sinkDev の範囲でばらつかせる
+function vsSeed(st) {
+  const M = map(st.J), R = st.regions, F = st.factions, sp = st.spectator;
+  const cnt = F.map(() => 0); for (const r of R) if (r.owner >= 0) cnt[r.owner]++;
+  const land = cnt.reduce((a, b) => a + b, 0), target = Math.max(1, Math.round(land * (VS.sink[st.diff] ?? VS.sink.normal)));
+  const me = sp ? -1 : st.player, cap = f => F[f].capital;
+  const nb = F.map(() => new Set()), nbAny = F.map(() => new Set());   // 国どうしの隣り合い（陸続き／航路を含む）
+  for (const r of R) if (r.owner >= 0) for (const b of M.adj[r.id]) { const o = R[b].owner; if (o < 0 || o === r.owner) continue; nbAny[r.owner].add(o); nbAny[o].add(r.owner); if (laneType(st, r.id, b) !== 2) { nb[r.owner].add(o); nb[o].add(r.owner); } }
+  const ok = f => f !== me && cnt[f] > 0, lim = target * 1.3;
+  // 最初の1国から、陸続きで隣り合う国を足していく（首都が近い順＝まとまった形に）。目標の割合に届くまで
+  const grow = seed => {
+    const zone = [seed]; let sum = cnt[seed];
+    while (sum < target * 0.85) {
+      const cand = new Set(); for (const z of zone) for (const o of nb[z]) if (!zone.includes(o) && ok(o) && sum + cnt[o] <= lim) cand.add(o);
+      if (!cand.size) break;
+      const next = [...cand].sort((a, b) => pdist(st, cap(a), cap(seed)) - pdist(st, cap(b), cap(seed)))[0];
+      zone.push(next); sum += cnt[next];
+    }
+    return { zone, sum };
+  };
+  // 最初の1国：目標の6割以上まで育つ国のうち、自分の国に隣り合う国（なければ首都がいちばん近い国）。大きすぎる国は避ける
+  const cands = F.filter(f => ok(f.id) && cnt[f.id] <= lim).map(f => ({ f: f.id, ...grow(f.id) }));
+  if (!cands.length) for (const f of F.filter(f => ok(f.id)).sort((a, b) => cnt[a.id] - cnt[b.id]).slice(0, 3)) cands.push({ f: f.id, ...grow(f.id) });
+  const good = cands.filter(c => c.sum >= target * 0.6), use = good.length ? good : cands.sort((a, b) => b.sum - a.sum).slice(0, 3);
+  const dist = c => me >= 0 ? pdist(st, cap(c.f), cap(me)) : 0;
+  const adjc = me >= 0 ? use.filter(c => c.zone.some(z => nbAny[me].has(z))) : [];   // ゾーンのどこかが自分の国と隣り合う
+  const pickFrom = adjc.length ? adjc : me >= 0 ? use.sort((a, b) => dist(a) - dist(b)).slice(0, 3) : use;   // 隣り合う国が見つからない（間に大国がある）ときは、いちばん近いまとまり。最初の波までは腐海に手が届かない
+  const { zone, sum } = pickFrom[Math.floor(rnd() * pickFrom.length)];
+  // 沈める順：首都から陸続きに広げる（1つのひとかたまりの腐海としてつながるように）。つながらない島はあとから
+  const inZ = new Set(zone), order = [], seen = new Set();
+  const bfs = s0 => { const q = [s0]; seen.add(s0); for (let i = 0; i < q.length; i++) { order.push(q[i]); for (const b of landAdj(st, M, q[i])) if (!seen.has(b) && inZ.has(R[b].owner)) { seen.add(b); q.push(b); } } };
+  for (const z of zone) { const c = R.find(r => r.id === cap(z) && r.owner === z); if (c && !seen.has(c.id)) bfs(c.id); }
+  for (const r of R) if (inZ.has(r.owner) && !seen.has(r.id)) bfs(r.id);
+  const n0 = st.log.length; st.spectator = true;   // 沈める途中の通知・記録は出さない
+  const names = zone.map(f => F[f].short);
+  for (const id of order) { const dv = VS.sinkDev[0] + rnd() * (VS.sinkDev[1] - VS.sinkDev[0]); R[id].scar = 1 - dv; swallow(st, id, true); }
+  st.spectator = sp; st.log.splice(0, st.log.length - n0);
+  st.activeN = R.filter(r => r.owner !== -2).length;
+  st.rep.o0 = R.map(r => r.owner); st.rep.ev = [];   // リプレイは、沈んだあとの盤面から
+  st.vsSunk = { names, n: order.length, land };
+  addLog(st, `🍄 ${names.slice(0, 6).join('・')}${names.length > 6 ? `ほか${names.length - 6}か国` : ''}（${order.length}地域・陸地の${Math.round(order.length / land * 100)}%）は、すでに腐海に沈んでいる`, -1);
+  st.vsPeak = R.filter(r => r.owner === FUKAI).length;
+  st.vsWave = 0; st.vsWaves = VS.waves[st.diff] || VS.waves.normal; st.vsNext = VS.waveT;
+}
+// 次の波（v2.23）：最初の配置の VS.waveN 倍×（1＋VS.waveGrow×波の番号）の数の腐海を、国の大きさに比例した確率で置く。波ごとに荒廃度も上がる
+function stepVS(st) {
+  if (st.vsWave >= st.vsWaves) return;
+  if (!st.vsWarned && st.t >= st.vsNext - VS.warn) { st.vsWarned = true; news(st, `🍄 腐海の第${st.vsWave + 1}波が近づいている（約${VS.warn}秒後）`, st.factions.map(f => f.id), 'warn'); }
+  if (st.t < st.vsNext) return;
+  st.vsWave++; st.vsWarned = false; st.vsNext = st.t + VS.waveT;
+  const M = map(st.J), R = st.regions, F = st.factions.filter(f => f.alive);
+  const base = F.reduce((a, f) => { const n = R.filter(r => r.owner === f.id).length; return a + (n >= VS.minN ? Math.max(1, Math.round(n / (VS.per[st.diff] || VS.per.normal))) : 0); }, 0);
+  const k = Math.max(1, Math.round(base * VS.waveN * (1 + VS.waveGrow * st.vsWave))), dev = Math.min(0.95, VS.dev + VS.waveDev * st.vsWave);
+  let placed = 0;
+  const front = R.filter(r => r.owner >= 0 && F.some(f => f.id === r.owner) && landAdj(st, M, r.id).some(b => R[b].owner === FUKAI));   // v2.25：すでにある腐海に接する地域（波は、広がる海岸線から押し寄せる）
+  for (let i = 0; i < k * 4 && placed < k; i++) {
+    const c = front.length && rnd() < 0.8 ? front[Math.floor(rnd() * front.length)] : R[Math.floor(rnd() * R.length)];   // 8割は海岸線から、残りは地域を一様に選ぶ＝国の大きさに比例
+    if (c.owner < 0 || F.every(f => f.id !== c.owner) || c.id === st.factions[c.owner].capital || R.filter(r => r.owner === c.owner).length < VS.minN) continue;
+    const bn = Math.max(1, Math.min(VS.blob, Math.floor(R.filter(r => r.owner === c.owner).length / 4)));
+    const blob = [c.id]; for (const b of landAdj(st, M, c.id)) if (blob.length < bn && R[b].owner === c.owner && b !== st.factions[c.owner].capital) blob.push(b);
+    for (const id of blob) { R[id].scar = 1 - dev; swallow(st, id, true); }
+    placed++;
+  }
+  addLog(st, `🍄 腐海の第${st.vsWave}波：${placed}か所に腐海が生まれた${st.vsWave >= st.vsWaves ? '（最後の波）' : ''}`, -1);
+  news(st, `🍄 腐海の第${st.vsWave}波：世界の${placed}か所に腐海が生まれた${st.vsWave >= st.vsWaves ? '（最後の波。一掃すれば勝ち）' : ''}`, st.factions.map(f => f.id), 'bad');
+}
+// ミサイル合戦（冷戦）モード（v2.24、世界地図）：西側と東側の二大陣営（ほかは中立国）。DEFCON 1（全面戦争）までは陣営どうしの陸の攻撃・条約はなく、
+//   ミサイルと代理戦争（中立国の取り合い）で争う。ミサイル・基地は割安（MW.cost・MW.build）で、装填も速い（MW.cd）。戦略核は DEFCON 2 から。
+//   陣営どうしのミサイル発射で緊張がたまり（MW.tension、時間で MW.decay ずつ下がる）、MW.lv を超えるごとに DEFCON 5→1。DEFCON 1 は戻らない（全面戦争）。
+//   戦略核を撃ち込まれた陣営（CPU）は、必ず戦略核で撃ち返す。勝ち：MW.T 秒たった時点で影響力（地域の割合＋収入の割合）がいちばん大きい勢力。全面戦争のあとはふつうの勝利条件でも勝てる
+const MW = { T: 2700, cost: 0.6, build: 0.6, cd: 0.5, aiMis: 0.35, aiSilo: 70,   // aiMis：CPU が撃つ間隔の倍率、aiSilo：CPU は自領 aiSilo 地域ごとにミサイル基地を1つまで
+  tension: { cruise: 3, ballistic: 9, strategic: 30, fukai: 12, purify: 0 }, decay: 0.04, lv: [20, 40, 60, 80] };
+const mwBloc = (st, f) => !!(st.mw && f >= 0 && st.factions[f] && st.factions[f].al >= 0);   // v2.29：同盟（西側・東側）に入っている国
+const mwRivals = (st, a, b) => a !== b && mwBloc(st, a) && mwBloc(st, b) && st.factions[a].al !== st.factions[b].al;   // 別の同盟の国どうし
+function mwInfluence(st) {   // 影響力：地域の割合＋収入の割合（合計2）
+  const F = st.factions.filter(f => f.alive), n = f => st.cnt ? st.cnt[f.id] || 0 : st.regions.filter(r => r.owner === f.id).length;
+  const land = F.reduce((a, f) => a + n(f), 0) || 1, gold = F.reduce((a, f) => a + goldRate(st, f.id), 0) || 1;
+  if (st.blocs) {   // v2.29：同盟は陣営ごとに足す（陣営の f は名前だけの代表、ids に所属する国）。中立国は1国ずつ
+    const um = new Map();
+    for (const f of F) { const u = f.al >= 0 ? 'b' + f.al : f.id, e = um.get(u) || { f: f.al >= 0 ? { id: -1 - f.al, name: st.blocs[f.al].name, short: st.blocs[f.al].short, bloc: f.al } : f, v: 0, ids: [] }; e.v += n(f) / land + goldRate(st, f.id) / gold; e.ids.push(f.id); um.set(u, e); }
+    return [...um.values()].sort((a, b) => b.v - a.v);
+  }
+  return F.map(f => ({ f, v: n(f) / land + goldRate(st, f.id) / gold })).sort((a, b) => b.v - a.v);
+}
+const infHas = (x, id) => x.ids ? x.ids.includes(id) : x.f.id === id;   // 影響力の行に、その国が入っているか
+const DEFCON_TXT = { 5: '平時', 4: '警戒', 3: '緊迫', 2: '核の危機', 1: '全面戦争' };
+function stepMW(st, dt) {
+  st.tension = Math.max(0, (st.tension || 0) - MW.decay * dt);
+  const d = st.defcon === 1 ? 1 : 5 - MW.lv.filter(x => st.tension >= x).length;
+  if (d === st.defcon) return;
+  const up = d < st.defcon; st.defcon = d;
+  const msg = d === 1 ? '🚨 DEFCON 1：全面戦争。西側と東側が陸でも戦えるようになった（もう戻らない）' : d === 2 && up ? '☢ DEFCON 2：核の危機。戦略核が使えるようになった（これ以上撃ち合うと全面戦争）' : `${up ? '⚠' : '🕊'} DEFCON ${d}：${DEFCON_TXT[d]}${up ? '' : '（緊張が下がった）'}`;
+  addLog(st, msg, -1); news(st, msg, st.factions.map(f => f.id), up ? 'bad' : 'good');
+}
+const vsLand = st => st.regions.filter(r => r.owner !== -2).length;
+const vsFk = st => st.regions.filter(r => r.owner === FUKAI).length;
+function mapMul(st) {
+  const o = st.opts || {};
+  if (st.J.world) return WORLD_MAPMUL[o.map || 'world'] || 1;
+  if (o.map === 'kanto') return 0.5;
+  if (o.map === 'region') return 0.5;
+  if (o.china) return 1.5;
+  if (o.korea && o.sakhalin) return 1.25;
+  if (o.korea) return 1.2;
+  if (o.sakhalin) return 1.1;
+  return 1;
+}
+function factionMul(st, f) {
+  const fa = st.factions[f], key = (st.opts && st.opts.map === 'kanto' ? 'k:' : st.opts && st.opts.map === 'region' ? 'r:' : '') + fa.key;
+  if (FACTION_MUL[key] != null) return FACTION_MUL[key];
+  // 計算していない勢力（朝鮮半島・中国など）は、開始時の国力から：同じマップの中央値との比の0.5乗
+  const mx = st.factions.filter(x => x.prefs).map(x => x.mx0 || 0).sort((a, b) => a - b), med = mx[Math.floor(mx.length / 2)] || 1;
+  return Math.round(Math.max(0.8, Math.min(3, Math.pow(med / Math.max(1, fa.mx0 || med), 0.5))) * 10) / 10;
+}
+// 戦歴ポイント：最大版図×2＋倒した勢力×5＋勝利150、難しさの倍率、強化を使わないほど上乗せ（全部Lv0で×1.5、全部最大で×1.0）
+function score(st) {
+  if (st.spectator || st.player < 0) return 0;
+  const fa = st.factions[st.player];
+  const peak = Math.max(fa.peak || 0, regionsOf(st, st.player).length);
+  const gain = Math.max(0, peak - (fa.start ?? 0));   // 最初から持っていた地域は数えない（すぐ投了してもポイントが出ないように）
+  let pts = (gain * 2 + (st.elim || []).filter(e => e.by === st.player).length * 5 + ((st.over && st.over.win) || st.won ? 150 : 0)) * (DIFF_PTS[st.diff] || 1);
+  const used = Object.values(st.perks || {}).reduce((a, v) => a + v, 0);
+  pts *= Math.max(1, 1.5 / (1 + used * 0.01));          // 強化を使わないほど上乗せ（全部Lv0で×1.5、下限×1.0）
+  pts *= mapMul(st) * factionMul(st, st.player);
+  pts *= 1 + ((st.perks || {}).earn || 0) * 0.0125;      // 戦歴ポイント獲得（v1.8：1段階+2.5%）
+  return Math.round(pts);
+}
+// 同盟の色分け（v2.29）：陣営ごとに色相をそろえ（西側＝青・東側＝赤・第三世界＝緑など）、国ごとに明るさと色相を少しずらす。中立国はグレー系。
+//   味方（同じ色の系統）と敵（ちがう系統）が地図で見分けられる。同じ陣営で隣り合う国は別の明るさにする
+function hsl2hex(h, s, l) { h = ((h % 360) + 360) % 360; s /= 100; l /= 100; const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = n => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1))))); return '#' + [f(0), f(8), f(4)].map(v => v.toString(16).padStart(2, '0')).join(''); }
+const BLOC_L = [58, 44, 70, 36, 52, 64, 41, 76], NEUT_L = [56, 44, 66, 36, 50, 72];
+// 陣営の中の色の候補：明るさ8段 × 色相のずれ3段 × 彩度2段（中立国は明るさ6段 × 彩度4段）。使われた回数が少なく、隣と被らない候補から選ぶ
+const blocShade = (hue, i) => hsl2hex(hue + ([0, -9, 9][Math.floor(i / 8) % 3]), 60 + (Math.floor(i / 24) % 2) * 14, BLOC_L[i % 8]);
+const neutShade = i => hsl2hex(30, [4, 11, 0, 7][Math.floor(i / 6) % 4], NEUT_L[i % 6]);
+function assignBlocColors(st, nb) {
+  const used = new Map(), uses = {}, order = st.factions.map(f => f.id).sort((a, b) => nb[b].size - nb[a].size);
+  for (const f of order) {
+    const fa = st.factions[f], key = fa.al >= 0 ? fa.al : -1, N = fa.al >= 0 ? 48 : 24, bad = new Set(), us = uses[key] = uses[key] || new Array(N).fill(0);
+    for (const o of nb[f]) if (st.factions[o].al === fa.al && used.has(o)) bad.add(used.get(o));
+    let best = -1; for (let i = 0; i < N; i++) if (!bad.has(i) && (best < 0 || us[i] < us[best])) best = i;
+    if (best < 0) best = f % N;
+    used.set(f, best); us[best]++;
+    fa.color = fa.al >= 0 ? blocShade(st.blocs[fa.al].hue, best) : neutShade(best);
+  }
+}
+function assignColors(st) {
+  const M = map(st.J), nb = st.factions.map(() => new Set());
+  st.regions.forEach(r => { if (r.owner < 0) return; for (const a of M.adj[r.id]) { const o = st.regions[a].owner; if (o >= 0 && o !== r.owner) nb[r.owner].add(o); } });
+  if (st.blocs && st.blocs[0] && st.blocs[0].hue != null) {   // 同盟：陣営の色。自国だけは選んだ色があればそれ
+    assignBlocColors(st, nb);
+    const pc = st.opts && /^#[0-9a-f]{6}$/i.test(st.opts.playerColor || '') ? st.opts.playerColor : null;
+    if (!st.spectator && st.player >= 0 && pc) st.factions[st.player].color = pc;
+    return;
+  }
+  const order = st.factions.map(f => f.id).sort((a, b) => nb[b].size - nb[a].size);
+  const used = {};
+  for (const f of order) {
+    const bad = new Set([...nb[f]].map(o => used[o]).filter(c => c !== undefined));
+    let ci = PALETTE.findIndex((c, i) => !bad.has(i) && !Object.values(used).filter(x => x === i).length);
+    if (ci < 0) ci = PALETTE.findIndex((c, i) => !bad.has(i));
+    if (ci < 0) ci = f % PALETTE.length;
+    used[f] = ci; st.factions[f].color = PALETTE[ci];
+  }
+  if (!st.spectator && st.player >= 0) {
+    const pc = (st.opts && /^#[0-9a-f]{6}$/i.test(st.opts.playerColor || '')) ? st.opts.playerColor : null;   // v2.29：自国の色をプレイヤーが選べる（未指定は従来の青）
+    st.factions[st.player].color = pc || '#5aa9e6';
+    if (pc) {   // 選んだ色に近い色は、ほかの勢力に使わない（候補が尽きたらそのまま）
+      const rgb = h => [1, 3, 5].map(i => parseInt(h.substr(i, 2), 16)), pr = rgb(pc), dist = h => Math.hypot(...rgb(h).map((v, i) => v - pr[i]));
+      const far = PALETTE.filter(c => dist(c) >= 90);
+      st.factions.forEach(f => { if (f.id !== st.player && dist(f.color) < 90 && far.length) { const bad = new Set([...nb[f.id]].map(o => st.factions[o].color)); f.color = far.find(c => !bad.has(c)) || far[f.id % far.length]; } });
+    }
+  }
+}
