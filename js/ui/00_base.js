@@ -3,14 +3,14 @@
 const Fr = window.Front, J = window.JAPAN;
 const $ = q => document.querySelector(q);
 const cv = $('#cv'), ctx = cv.getContext('2d');
-const SAVE_KEY = J.world ? 'sekai_front_save' : 'retto_front_save';
-const TITLE = J.world ? '世界フロント' : '列島フロント';
+const SAVE_KEY = J.space ? 'space_front_save' : J.world ? 'sekai_front_save' : 'retto_front_save';
+const TITLE = J.space ? '太陽系フロント' : J.world ? '世界フロント' : '列島フロント';
 const fmt = n => Math.round(n).toLocaleString();
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const isNarrow = () => window.innerWidth <= 820;
 let st = null, sel = null, ratio = 0.3, speed = 1, paused = false;
 const view = { ox: 0, oy: 0, sc: 1 };
-let setup = { map: J.world ? 'world' : 'all', playerKey: J.world ? 'wJPN' : 'p13', korea: false, sakhalin: false, china: false, difficulty: 'normal', spectator: false, noPact: false, perks: {} };
+let setup = { map: J.space ? 'space' : J.world ? 'world' : 'all', playerKey: J.space ? 'wEAR' : J.world ? 'wJPN' : 'p13', korea: false, sakhalin: false, china: false, difficulty: 'normal', spectator: false, noPact: false, perks: {} };
 // 引き継ぎ：戦歴ポイントと解放した周回ボーナス、戦歴
 const META_KEY = 'retto_front_meta';
 // 旧版の「周回ボーナス」を解放していた場合は、そのポイントを払い戻して新しい強化項目に使えるようにする
@@ -27,8 +27,8 @@ const savePColor = () => { try { if (setup.playerColor) localStorage.setItem(PCO
 const savePerkSel = () => { try { localStorage.setItem(PERKSEL_KEY, JSON.stringify(setup.perks)); } catch (e) {} };
 // トロフィー：勝った勢力ごとに、いちばん難しい難しさを記録（🥉やさしい・🥈ふつう・🥇むずかしい・🏆超難、延長戦も勝てば⭐）
 const DIFF_ORDER = ['easy', 'normal', 'hard', 'veryhard'], TROPHY = ['🥉', '🥈', '🥇', '🏆'];
-const scOn = o => !!o.scenario && !(J.world && (o.vsFukai || o.mwar || o.mu)) && (J.world ? (o.scenario === 'continents' ? ((o.map || 'world') !== 'eurasia' && (J.maps.find(m => m[0] === (o.map || 'world')) || [0, 0, []])[2].length >= 2) : !!Fr.WORLD_SC[o.scenario] && (o.map || 'world') === 'world') : (o.map || 'all') === 'all');   // v2.21：世界地図のシナリオは全世界マップだけ   // シナリオが効いているか
-const scTag = o => (J.world && o.muExt ? ':ムー拡張' : '') + (J.world && o.vsFukai ? ':VS腐海' : J.world && o.mu ? ':VSムー' : J.world && o.mwar ? ':ミサイル合戦:同盟' : '') + (scOn(o) ? ':' + o.scenario + (J.world && o.wsHist && Fr.WORLD_SC[o.scenario] && !Fr.WORLD_SC[o.scenario].hist ? ':史実' : '') + (J.world && Fr.WORLD_SC[o.scenario] && Fr.WORLD_SC[o.scenario].hist ? ':同盟' : '') : '');   // v2.29：冷戦・第二次世界大戦・ミサイル合戦は同盟方式（国ごとの勢力）なので、以前の記録と分ける   // シナリオの記録の区別（世界のシナリオは、バランスと史実を別に記録）
+const scOn = o => !!o.scenario && !(J.world && (o.vsFukai || o.mwar || o.mu || o.atl)) && (J.world ? (o.scenario === 'continents' ? ((o.map || 'world') !== 'eurasia' && (J.maps.find(m => m[0] === (o.map || 'world')) || [0, 0, []])[2].length >= 2) : !!Fr.WORLD_SC[o.scenario] && (o.map || 'world') === 'world') : (o.map || 'all') === 'all');   // v2.21：世界地図のシナリオは全世界マップだけ   // シナリオが効いているか
+const scTag = o => (J.world && (o.muExt || o.atExt) ? ':' + (o.muExt ? 'ムー' : '') + (o.muExt && o.atExt ? '＆' : '') + (o.atExt ? 'アトランティス' : '') + '拡張' : '') + (J.world && o.vsFukai ? ':VS腐海' : J.world && o.mu && o.atl ? ':VS二正面' : J.world && o.atl ? ':VSアトランティス' : J.world && o.mu ? ':VSムー' : J.world && o.mwar ? ':ミサイル合戦:同盟' : '') + (scOn(o) ? ':' + o.scenario + (J.world && o.wsHist && Fr.WORLD_SC[o.scenario] && !Fr.WORLD_SC[o.scenario].hist ? ':史実' : '') + (J.world && Fr.WORLD_SC[o.scenario] && Fr.WORLD_SC[o.scenario].hist ? ':同盟' : '') : '');   // v2.29：冷戦・第二次世界大戦・ミサイル合戦は同盟方式（国ごとの勢力）なので、以前の記録と分ける   // シナリオの記録の区別（世界のシナリオは、バランスと史実を別に記録）
 const trophyKey = (o, key) => (o.map || 'all') + scTag(o) + '|' + key;
 function trophyOf(o, key) { const r = meta.trophies[trophyKey(o, key)]; return r == null ? '' : TROPHY[r]; }
 // 延長戦のクリアはマップ（シナリオ）ごとに1つの★。色はクリアした難しさ（銅・銀・金・超難は水色）
@@ -38,8 +38,8 @@ function whereOf(o, ext) {
   const parts = [];
   if (J.world) {
     const m = J.maps.find(x => x[0] === (o.map || 'world')) || J.maps[0]; parts.push(String(m[1]).replace(/^\S+\s/, ''));
-    if (o.vsFukai) parts.push('VS腐海'); else if (o.mu) parts.push('VSムー大陸'); else if (o.mwar) parts.push('ミサイル合戦（冷戦）');
-    else if (o.scenario === 'continents') parts.push('大陸ごと'); else if (o.muExt) parts.push('ムー大陸入り'); else if (o.scenario && Fr.WORLD_SC[o.scenario]) parts.push(Fr.WORLD_SC[o.scenario].name + (!Fr.WORLD_SC[o.scenario].hist && o.wsHist ? '（史実）' : ''));
+    if (o.vsFukai) parts.push('VS腐海'); else if (o.mu && o.atl) parts.push('VS二正面（ムー＆アトランティス）'); else if (o.atl) parts.push('VSアトランティス'); else if (o.mu) parts.push('VSムー大陸'); else if (o.mwar) parts.push('ミサイル合戦（冷戦）');
+    else if (o.scenario === 'continents') parts.push('大陸ごと'); else if (o.muExt || o.atExt) parts.push((o.muExt ? 'ムー' : '') + (o.muExt && o.atExt ? '＆' : '') + (o.atExt ? 'アトランティス' : '') + '入り'); else if (o.scenario && Fr.WORLD_SC[o.scenario]) parts.push(Fr.WORLD_SC[o.scenario].name + (!Fr.WORLD_SC[o.scenario].hist && o.wsHist ? '（史実）' : ''));
   } else {
     parts.push(o.map === 'kanto' ? '関東' : o.map === 'region' ? '地方区分' : '全国');
     if (o.scenario && (o.map || 'all') === 'all' && Fr.SCENARIOS[o.scenario]) parts.push(Fr.SCENARIOS[o.scenario].name);
@@ -48,8 +48,11 @@ function whereOf(o, ext) {
   if (ext) parts.push('延長戦');
   return parts.join('・');
 }
-const extKey = o => (o.map || 'all') + scTag({ ...o, muExt: false });
-const muUnlocked = () => Object.keys(meta.trophies).some(k => k.includes(':VSムー|'));   // v2.31：VSムー大陸を（どの難しさでも）クリアしたら、拡張マップ「ムー大陸入り」が解放される
+const extKey = o => (o.map || 'all') + scTag({ ...o, muExt: false, atExt: false });
+const trophyHas = tag => Object.keys(meta.trophies).some(k => k.includes(':' + tag + '|'));   // その名前のモードを（どの難しさでも）クリアしているか
+const muUnlocked = () => trophyHas('VSムー') || trophyHas('VS二正面');   // v2.31：ムーを沈めたら、拡張マップ「ムー大陸入り」が解放される（二正面のクリアも、ムーのクリアに数える）
+const atlUnlocked = () => trophyHas('VSアトランティス') || trophyHas('VS二正面');   // v2.32：アトランティスを沈めたら、拡張マップ「アトランティス入り」が解放される（ムーとは別々に解放・別々に選べる）
+const ancWant = () => ({ mu: muUnlocked(), atl: atlUnlocked() });   // 延長戦で加えてよいもの
 // 古い記録（勢力ごとの⭐）をマップごとの★へまとめる
 for (const [k, r] of Object.entries(meta.trophiesExt || {})) { const mk = k.split('|')[0]; if (meta.extStars[mk] == null || meta.extStars[mk] < r) meta.extStars[mk] = r; }
 function extStar(mk) { const r = meta.extStars[mk]; return r == null ? '' : `<span style="color:${STAR_COLOR[r]}" title="延長戦を${Fr.DIFF[DIFF_ORDER[r]].name}でクリア">★</span>`; }

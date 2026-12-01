@@ -1,28 +1,39 @@
 // 列島フロント（コア）：延長戦
 'use strict';
 /* ---- 延長戦：勝った時点の盤面に、まだ入っていない樺太・千島／朝鮮半島／中国・台湾をまとめて加える ---- */
-// 世界地図の延長戦（v2.31）：ムー大陸を加える（VSムー大陸をクリアしたあとだけ、画面側で選べる）
-function canExtendMu(st) { const o = st.opts || {}; return !!st.J.world && !!st.J.mu && (o.map || 'world') === 'world' && !o.muExt && !o.mu && !o.vsFukai && !o.mwar && !o.scenario && !st.mu && !st.vs && !st.mw; }
-function canExtend(st) { const o = st.opts || {}; return canExtendMu(st) || (!st.J.world && (o.map || 'all') === 'all' && !(o.korea && o.sakhalin && o.china)); }
-function extendMu(st) {
-  const J = st.J, o = st.opts || {}, D_ = J.mu, id = st.factions.length;
-  st.factions.push({ id, key: 'wmu', name: 'ムー帝国', short: 'ムー', group: 'ムー', color: null, prefs: [D_.pref], capital: D_.cap, alive: true, troops: 0, gold: 300, ai: true, think: rnd() * 2, persona: '攻め', china: null, peak: 0 });
-  for (let i = D_.first; i < D_.first + D_.n; i++) { const r = st.regions[i]; r.owner = id; r.city = J.provs[i].muCity || 0; if (st.rep) st.rep.ev.push(Math.round(st.t * 10) / 10, i, id); }
-  const M = map(J), cnt = PALETTE.map(() => 0), bad = new Set();
+// 世界地図の延長戦（v2.31 ムー、v2.32 アトランティス）：ムー大陸・アトランティスを加える（解放は画面側。want＝{ mu, atl }：加えてよいもの。ムーとアトランティスはまだ入っていなければ同時に加わる）
+function ancExtWant(st, want) { const o = st.opts || {}, J = st.J, w = want || {}; return { mu: !!(w.mu && J.mu && !o.muExt), atl: !!(w.atl && J.atl && !o.atExt) }; }
+function canExtendAnc(st, want) { const o = st.opts || {}, w = ancExtWant(st, want); return !!st.J.world && (o.map || 'world') === 'world' && !o.mu && !o.atl && !o.vsFukai && !o.mwar && !o.scenario && !st.mu && !st.vs && !st.mw && (w.mu || w.atl); }
+function canExtend(st, want) { const o = st.opts || {}; return canExtendAnc(st, want) || (!st.J.world && (o.map || 'all') === 'all' && !(o.korea && o.sakhalin && o.china)); }
+function extendAnc(st, want) {
+  const J = st.J, o = st.opts || {}, w = ancExtWant(st, want), added = [], names = [];
+  const add = (key, name, short, prefs, cap, first, n, nm) => {
+    const id = st.factions.length;
+    st.factions.push({ id, key, name, short, group: short, color: null, prefs, capital: cap, alive: true, troops: 0, gold: 300, ai: true, think: rnd() * 2, persona: '攻め', china: null, peak: 0 });
+    for (let i = first; i < first + n; i++) { const r = st.regions[i]; r.owner = id; r.city = J.provs[i].muCity || 0; if (st.rep) st.rep.ev.push(Math.round(st.t * 10) / 10, i, id); }
+    added.push(id); names.push(nm);
+  };
+  if (w.mu) add('wmu', 'ムー帝国', 'ムー', [J.mu.pref], J.mu.cap, J.mu.first, J.mu.n, 'ムー大陸');
+  if (w.atl) add('watl', 'アトランティス十王連合', 'アトランティス', J.atl.prefs.slice(), J.atl.cap, J.atl.first, J.atl.n, 'アトランティス');
+  const M = map(J), cnt = PALETTE.map(() => 0);
   st.factions.forEach(f => { const i = PALETTE.indexOf(f.color); if (i >= 0) cnt[i]++; });
-  for (const r of st.regions) if (r.owner === id) for (const a of M.adj[r.id]) { const ow = st.regions[a].owner; if (ow >= 0 && ow !== id && st.factions[ow].color) bad.add(st.factions[ow].color); }
-  let best = -1; for (let i = 0; i < PALETTE.length; i++) if (!bad.has(PALETTE[i]) && (best < 0 || cnt[i] < cnt[best])) best = i;
-  st.factions[id].color = PALETTE[best < 0 ? id % PALETTE.length : best];
-  const f = st.factions[id]; f.mx0 = maxTroops(st, id); f.troops = f.mx0 * 0.5; f.peak = f.start = regionsOf(st, id).length;
-  st.opts = { ...o, muExt: true };
+  for (const id of added) {
+    const bad = new Set();
+    for (const r of st.regions) if (r.owner === id) for (const a of M.adj[r.id]) { const ow = st.regions[a].owner; if (ow >= 0 && ow !== id && st.factions[ow].color) bad.add(st.factions[ow].color); }
+    let best = -1; for (let i = 0; i < PALETTE.length; i++) if (!bad.has(PALETTE[i]) && (best < 0 || cnt[i] < cnt[best])) best = i;
+    if (best < 0) best = id % PALETTE.length;
+    cnt[best]++; st.factions[id].color = PALETTE[best];
+  }
+  for (const id of added) { const f = st.factions[id]; f.mx0 = maxTroops(st, id); f.troops = f.mx0 * 0.5; f.peak = f.start = regionsOf(st, id).length; }
+  st.opts = { ...o, muExt: o.muExt || w.mu, atExt: o.atExt || w.atl };
   st.won = st.won || !!(st.over && st.over.win); st.extended = (st.extended || 0) + 1; st.over = null;
   st.activeN = st.regions.filter(r => r.owner !== -2).length; st.ver = (st.ver || 0) + 1;
-  addLog(st, '延長戦：ムー大陸が加わった（' + D_.n + '地域・1勢力）');
-  return { added: 1, names: ['ムー大陸'] };
+  addLog(st, '延長戦：' + names.join('と') + 'が加わった（' + added.length + '勢力）');
+  return { added: added.length, names };
 }
-function extendGame(st) {
-  if (!canExtend(st)) return null;
-  if (canExtendMu(st)) return extendMu(st);
+function extendGame(st, want) {
+  if (!canExtend(st, want)) return null;
+  if (canExtendAnc(st, want)) return extendAnc(st, want);
   const J = st.J, o = st.opts || {}, P = id => J.prefs[id - 1];
   const have = new Set(st.factions.map(f => f.key)), added = [], names = [];
   const mk = d => {
@@ -91,10 +102,11 @@ function victoryProgress(st, fid) {
   if (st.mw) { const inf = mwInfluence(st), i = inf.findIndex(x => infHas(x, fid)), left = Math.max(0, MW.T - st.t);
     return { pct: Math.min(1, st.t / MW.T), text: `DEFCON ${st.defcon}（${DEFCON_TXT[st.defcon]}）・残り${Math.floor(left / 60)}分・影響力${i >= 0 ? `${i + 1}位 ${Math.round(inf[i].v * 50)}%` : '—'}（首位 ${inf[0].f.short} ${Math.round(inf[0].v * 50)}%）` }; }
   if (st.mu) {
-    const T = MU.T[st.diff] ?? MU.T.normal, mm = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-    if (st.muRose == null) return { pct: Math.min(1, st.t / T), text: `ムー大陸の浮上まで ${mm(Math.max(0, T - st.t))}` };
-    const mu = st.factions[st.muId], n = regionsOf(st, mu.id).length, land = vsLand(st);
-    return { pct: mu.alive ? Math.max(0, Math.min(1, 1 - n / Math.max(1, mu.start))) : 1, text: mu.alive ? `ムー ${n}地域・兵力${Math.round(mu.troops / 1000)}k（王都ラ・ムーを取れば勝ち・${Math.round(MU.lose * 100)}%支配で負け・今${Math.round(n / land * 100)}%）` : 'ムー大陸は沈んだ' };
+    const T = MU.T[st.diff] ?? MU.T.normal, mm = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`, nms = st.pows.map(pw => ANC[pw.k].name).join('と');
+    if (st.ancRose == null) return { pct: Math.min(1, st.t / T), text: `${nms}の浮上まで ${mm(Math.max(0, T - st.t))}` };
+    const ids = ancIds(st), fs = [...ids].map(i => st.factions[i]), n = st.regions.filter(r => ids.has(r.owner)).length, land = vsLand(st), start = fs.reduce((a, f) => a + (f.start || 0), 0), alive = st.pows.some(pw => pw.sunk == null);
+    const tr = fs.reduce((a, f) => a + (f.alive ? f.troops : 0), 0), caps = st.pows.filter(pw => pw.sunk == null).map(pw => ANC[pw.k].capName).join('と');
+    return { pct: alive ? Math.max(0, Math.min(1, 1 - n / Math.max(1, start))) : 1, text: alive ? `${st.pows.length > 1 ? '古代帝国' : ANC[st.pows[0].k].blocShort} ${n}地域・兵力${Math.round(tr / 1000)}k（${caps}を取れば勝ち・${Math.round(MU.lose * 100)}%支配で負け・今${Math.round(n / land * 100)}%）` : `${nms}は沈んだ` };
   }
   if (st.vs) { const fk = vsFk(st), land = vsLand(st), fa = st.factions[fid];
     return { pct: Math.max(0, Math.min(1, 1 - fk / Math.max(1, st.vsPeak || fk))), text: `${(st.vsWave || 0) < (st.vsWaves || 0) ? `第${st.vsWave + 1}波まで${Math.max(0, Math.ceil(st.vsNext - st.t))}秒（全${st.vsWaves}波）・` : '最後の波のあと・'}腐海${fk}地域（陸地の${Math.round(fk / land * 100)}%・${Math.round(VS.lose * 100)}%で負け）・取り返した${fa && fa.vsTaken || 0}` }; }
@@ -113,11 +125,11 @@ function checkOver(st) {
   if (st.mu) {   // VSムー大陸（v2.31）：ふつうの勝利条件はなし。王都を落とせば人類の勝ち／自国が滅ぶか、ムーが世界の MU.lose を支配したら負け
     const me = st.spectator ? null : st.factions[st.player];
     if (me && !me.alive) { st.over = { win: false, t: st.t, text: `${me.name}は滅亡した` }; return; }
-    if (st.muRose != null) {
-      const mu = st.factions[st.muId];
-      if (!mu.alive) { st.over = { win: true, t: st.t, winner: st.muLast ?? (me ? me.id : 0), text: '王都ラ・ムーが陥落し、ムー大陸は海に沈んだ。人類の勝利' + (st.muLast != null && me && st.muLast !== me.id ? `（沈めたのは${st.factions[st.muLast].short}）` : '') }; return; }
-      const n = regionsOf(st, mu.id).length, land = vsLand(st);
-      if (n >= land * MU.lose) st.over = { win: false, t: st.t, text: `ムー帝国が世界の${Math.round(n / land * 100)}%を支配した` };
+    if (st.ancRose != null) {
+      const ids = ancIds(st);
+      if (st.pows.every(pw => pw.sunk != null)) { const nms = st.pows.map(pw => ANC[pw.k].capName + 'が陥落し、' + ANC[pw.k].name + 'は海に沈んだ').join('。'); st.over = { win: true, t: st.t, winner: st.ancLast ?? (me ? me.id : 0), text: nms + '。人類の勝利' + (st.ancLast != null && me && st.ancLast !== me.id ? `（最後に沈めたのは${st.factions[st.ancLast].short}）` : '') }; return; }
+      const n = st.regions.filter(r => ids.has(r.owner)).length, land = vsLand(st);
+      if (n >= land * MU.lose) st.over = { win: false, t: st.t, text: `${ancBloc(st.pows.map(pw => pw.k)).name}が世界の${Math.round(n / land * 100)}%を支配した` };
     }
     return;
   }

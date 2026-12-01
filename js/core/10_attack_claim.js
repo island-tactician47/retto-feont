@@ -80,6 +80,12 @@ function claim(st, f, rid) {
 //   戦略核の中心は、まわりが取れて自領と接したところで自動で取りにいく（まわりを取り終わるのを見張らなくてよい）。
 //   自分で撃ったミサイルの目標（戦略核は弾頭の落ちる地域すべて）は、自動で予約される。期限（until）を過ぎると消える
 function reserve(st, f, rid, until) { const r = st.regions[rid]; if (!r || r.owner === -2 || r.owner === FUKAI) return false; r.resv = { f, until }; return true; }
+// 自分の領土がミサイルで焼けたら、その被害範囲を自動で予約する（v2.32。人間の国だけ。CPU は自分で判断する）。期限は手で予約するときと同じ15分
+function reserveLost(st, o, rids) {
+  const fa = st.factions[o]; if (!fa || fa.ai || !fa.alive) return;
+  const hit = rids.filter(x => st.regions[x] && st.regions[x].owner === -1 && reserve(st, o, x, st.t + 900));
+  if (hit.length) news(st, `🚩 焼けた${hit.slice(0, 3).map(x => st.J.provs[x].name).join('・')}${hit.length > 3 ? `ほか${hit.length - 3}地域` : ''}を自動で予約した（取れるようになったら取り返す）`, [o], 'good');
+}
 function unreserve(st, rid) { if (st.regions[rid]) st.regions[rid].resv = null; }
 function stepReserve(st, dt) {
   st.rsvT = (st.rsvT || 0) + dt; if (st.rsvT < 0.5) return; st.rsvT = 0;

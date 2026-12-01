@@ -130,4 +130,50 @@ function map(J) {
 const laneType = (st, a, b) => map(st.J).lane.get(a * 4096 + b) || 0;
 const fcapOf = r => C.factoryCap;   // どこに建てても同じ（v1.8）
 const ccapOf = r => Math.max(1, r.cap);
-
+// 太陽系（v2.33）：星の位置は時刻の関数。系（星と衛星のまとまり）ごとに、軌道の上を平行移動する（回転はしない）。
+//   J.space.systems[i]：{ ro 軌道の半径, th0 最初の角度(度), P 周期(ゲーム内の分), dx, dy（t=0 からのずれ。spacePose が更新） }。地域の p.sys が系の番号
+function spaceSetStart(J, th) { J.space.systems.forEach((y, i) => { y.thr = th[i] ?? y.th0; }); }   // 公転の最初の角度（度）。ゲームを始めるたびにランダム（st.sth に持つ。セーブ・リプレイで同じ位置になる）
+function spaceOff(y, t) { const a0 = y.th0 * Math.PI / 180, a = (y.thr ?? y.th0) * Math.PI / 180 + 2 * Math.PI * t / (y.P * 60);   // a0：地図データを作ったときの角度（x0,y0 の基準）、a：いまの角度
+  return [y.ro * (Math.cos(a) - Math.cos(a0)), y.ro * (Math.sin(a) - Math.sin(a0))]; }
+function spacePose(J, t) {   // 全地域の x,y（と各系の dx,dy）を、時刻 t の位置にする
+  const S = J.space; if (!S) return;
+  S.systems.forEach(y => { const o = spaceOff(y, t); y.dx = o[0]; y.dy = o[1]; });
+  for (const p of J.provs) { if (p.x0 === undefined) { p.x0 = p.x; p.y0 = p.y; } const y = S.systems[p.sys]; p.x = p.x0 + y.dx; p.y = p.y0 + y.dy; }
+  S.t = t;
+}
+function spaceDistAt(J, a, b, t) {   // 時刻 t の2つの地域の距離（位置は書き換えない）
+  const A = J.provs[a], B = J.provs[b], ya = J.space.systems[A.sys], yb = J.space.systems[B.sys], oa = spaceOff(ya, t), ob = spaceOff(yb, t);
+  return Math.hypot(A.x0 + oa[0] - B.x0 - ob[0], A.y0 + oa[1] - B.y0 - ob[1]);
+}
+// 星の間の航路の時間：距離に比例（近い星どうしは短く、遠い星は長い）。地球〜火星は、近いとき約40秒、遠いとき約170秒
+const spaceLaneK = d => Math.max(1, 0.6 + d / 230);
+// 太陽に遮られた航路は通れない：2つの地域（今の位置）を結ぶ線が、太陽（半径＋余白）にかかっている間。星と星の間の航路（type 2）だけ
+let SPACE_SUN_MARGIN = 0;
+function spaceSunHit(J, ax, ay, bx, by) {
+  const S = J.space.sun, R = S.r + SPACE_SUN_MARGIN, dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+  const u = L2 > 0 ? Math.max(0, Math.min(1, ((S.x - ax) * dx + (S.y - ay) * dy) / L2)) : 0;
+  return Math.hypot(ax + u * dx - S.x, ay + u * dy - S.y) < R;
+}
+function spaceSunBlocked(st, a, b) {
+  const J = st.J; if (!J.space || laneType(st, a, b) !== 2) return false;
+  return spaceSunBlockedAt(J, a, b, st.t);   // 画面用に動かしている位置ではなく、ゲームの時刻 st.t で判定（リプレイ中・描画のずれの影響を受けない）
+}
+function spaceSunBlockedAt(J, a, b, t) {   // 時刻 t に遮られているか（位置は書き換えない）
+  const A = J.provs[a], B = J.provs[b], oa = spaceOff(J.space.systems[A.sys], t), ob = spaceOff(J.space.systems[B.sys], t);
+  return spaceSunHit(J, A.x0 + oa[0], A.y0 + oa[1], B.x0 + ob[0], B.y0 + ob[1]);
+}
+function spaceSunNext(st, a, b, horizon = 7200) {   // いまの状態（遮られている／通れる）が次に変わる時刻。horizon 秒のうちに変わらなければ null
+  const J = st.J, now = spaceSunBlockedAt(J, a, b, st.t);
+  for (let t = st.t + 5; t <= st.t + horizon; t += 5) if (spaceSunBlockedAt(J, a, b, t) !== now) return t;
+  return null;
+}
+// 太陽系：星の間の航路が長いほど、攻める側の損が増える（守りが固くなる）。距離100pxまでは1倍、そこから1500pxごとに+1倍、最大 1+SPACE_DEF_MAX 倍（世界版の「遠い海路ほど渡りにくい」に当たる）
+let SPACE_DEF_MAX = 1.5;
+const spaceLaneDef = d => 1 + Math.min(SPACE_DEF_MAX, Math.max(0, (d - 100) / 1500));
+function spaceLaneDefOf(st, a, b) { const J = st.J; return J.space && a != null && laneType(st, a, b) === 2 ? spaceLaneDef(Math.hypot(J.provs[a].x - J.provs[b].x, J.provs[a].y - J.provs[b].y)) : 1; }
+function laneEta(st, a, b) { const J = st.J; return 3 * Math.sqrt(Math.max(1, J.provs[b].area / 1500)) * (J.space && laneType(st, a, b) !== 0 ? spaceLaneK(Math.hypot(J.provs[a].x - J.provs[b].x, J.provs[a].y - J.provs[b].y)) : 1); }
+function spaceNear(st, a, b, horizon = 7200) {   // これから horizon 秒のうち、2つの地域がいちばん近づく時刻と、そのときの所要時間（秒）
+  const J = st.J, t0 = st.t; let best = Infinity, tb = t0;
+  for (let t = t0; t <= t0 + horizon; t += 15) { const d = spaceDistAt(J, a, b, t); if (d < best) { best = d; tb = t; } }
+  return { t: tb, eta: 3 * Math.sqrt(Math.max(1, J.provs[b].area / 1500)) * spaceLaneK(best) };
+}

@@ -4,7 +4,8 @@
 const wrapDx = (J, dx) => { if (!J.wrap) return dx; dx = ((dx % J.W) + J.W) % J.W; return dx > J.W / 2 ? dx - J.W : dx; };   // 左右がつながった地図では近い回りで測る
 const pdist = (st, a, b) => Math.hypot(wrapDx(st.J, st.J.provs[a].x - st.J.provs[b].x), st.J.provs[a].y - st.J.provs[b].y);
 // 渡河・上陸の距離の遅れ（v2.28）：航路・川・海峡をまたぐ移動は、100kmまでは変わらず、そこから400kmごとに+1倍かかる（最大5倍）。陸続きは1倍
-const laneTime = (st, a, b) => (a === null || a === undefined || laneType(st, a, b) === 0) ? 1 : Math.min(5, 1 + Math.max(0, pdist(st, a, b) - 100) / 400);
+let SPACE_SLOW = 1.2;   // 太陽系：侵攻・奪取・腐海の歩みの所要時間にかかる倍率（全体の長さの調整用。日本・世界には効かない）
+const laneTime = (st, a, b) => st.J.space ? SPACE_SLOW * ((a === null || a === undefined || laneType(st, a, b) === 0) ? 1 : spaceLaneK(pdist(st, a, b))) : (a === null || a === undefined || laneType(st, a, b) === 0) ? 1 : Math.min(5, 1 + Math.max(0, pdist(st, a, b) - 100) / 400);
 // 撃てる基地（射程内で装填済み、いちばん近い所）
 function siloFor(st, f, target, kind) {
   let best = null, bd = Infinity;
@@ -56,6 +57,8 @@ function hitRegion(r, heavy) {
 }
 // 戦略核：目標と、陸続きの隣の地域（海峡・航路の先は除く。持ち主を問わない。自分の領土・焼け野原も含む）に1発ずつ弾頭。
 // 迎撃は、各地域の持ち主の防空基地（守備範囲内・装填済み）が近い順に、残った弾頭を撃つ（v2.18）
+// 着弾の被害が及ぶ隣：太陽系では星の中だけ（星をまたがない）。ほかは従来どおり航路・海峡の先も含む
+const blastNb = (st, rid) => st.J.space ? map(st.J).land[rid] : map(st.J).adj[rid];
 const nukePoints = (st, rid) => { const M = map(st.J); return [rid].concat(M.land[rid].filter(a => st.regions[a].owner !== -2)); };   // 陸続きだけ（海峡・航路の先は含まない）
 // 防空基地：持ち主 o の、目標（複数なら最も近いもの）から SAM_R 以内で装填済みの基地を近い順に（v2.18：外れたら次の基地が撃つ）
 function samsInRange(st, o, targets) {
@@ -109,6 +112,7 @@ function hitStrategic(st, m) {
     boom(st, { rid: x, t: st.t, kind: x === m.to ? 'ballistic' : 'cruise' });
     if (r.owner >= 0) capture(st, x, -1);
   }
+  for (const o of new Set(sn.filter(e => e.o >= 0).map(e => e.o))) reserveLost(st, o, sn.filter(e => e.o === o).map(e => e.x));   // v2.32：焼けた自領を自動で予約
   { // 被害（持ち主ごと）と戦果
     const P = st.J.provs, grp = {};
     for (const e of sn) { const g = grp[e.o] = grp[e.o] || { n: 0, pop: 0, bl: BLD.map(() => 0), names: [] }, b = bsnap(st.regions[e.x]); g.n++; g.pop += e.s.pop - P[e.x].pop * (st.regions[e.x].scar ?? 1); e.s.b.forEach((v, j) => { g.bl[j] += Math.max(0, v - b[j]); }); g.names.push(P[e.x].name); }
@@ -146,7 +150,7 @@ function wasteHit(st, m) {
   tr.scar = Math.max(0, (tr.scar ?? 1) * mul); burn(tr, mul);
   let extra = '';
   if (!cr && m.def >= 0 && F[m.def] && F[m.def].alive) {
-    const d = F[m.def], mx = Math.max(1, maxTroops(st, m.def)), area = M.adj[m.to].filter(a => st.regions[a].owner === m.def);
+    const d = F[m.def], mx = Math.max(1, maxTroops(st, m.def)), area = blastNb(st, m.to).filter(a => st.regions[a].owner === m.def);
     if (area.length) {
       const loss = d.troops * area.reduce((s, x) => s + regionTroops(st, x) / mx, 0) * M_.kill;
       for (const x of area) hitRegion(st.regions[x], false);
@@ -221,7 +225,7 @@ function stepMissiles(st) {
       news(st, `💥 ${st.J.provs[m.to].name}の要塞が${F[m.owner].short}の巡航ミサイルで1段壊された（残り${tr.post}段）`, [o], 'bad'); news(st, `🎯 戦果：${F[o].short}の${st.J.provs[m.to].name}の要塞を1段破壊（残り${tr.post}段）`, [m.owner], 'good');
       continue;
     }
-    const area0 = m.kind === 'cruise' ? [m.to] : [m.to].concat(M.adj[m.to].filter(a => st.regions[a].owner === o)), sn0 = area0.map(x => snapR(st, x)), tb0 = def.troops;
+    const area0 = m.kind === 'cruise' ? [m.to] : [m.to].concat(blastNb(st, m.to).filter(a => st.regions[a].owner === o)), sn0 = area0.map(x => snapR(st, x)), tb0 = def.troops;
     if (m.kind === 'cruise') {
       const loss = def.troops * share(m.to) * M_.kill;
       hitRegion(tr, false); def.troops = Math.max(0, def.troops - loss);
@@ -229,10 +233,10 @@ function stepMissiles(st) {
       if (muShield(st, m.to)) { boom(st, { rid: m.to, t: st.t, kind: m.kind }); addLog(st, `🛡 ${st.J.provs[m.to].name}は結界に守られ、ミサイルは効かなかった`, o); continue; }   // ムーの王都の結界
       tr.city = 0; tr.factory = 0; tr.port = 0; tr.post = 0; tr.silo = 0; tr.sam = 0;
       tr.scar = Math.max(0, (tr.scar ?? 1) * 0.8); burn(tr, 0.8);
-      capture(st, m.to, -1);
+      capture(st, m.to, -1); reserveLost(st, o, [m.to]);
       addLog(st, `🔥 ${st.J.provs[m.to].name}は焼け野原になった（荒廃度 ${Math.round(devOf(tr) * 100)}%）`, o);
     } else {
-      const area = [m.to].concat(M.adj[m.to].filter(a => st.regions[a].owner === o));
+      const area = [m.to].concat(blastNb(st, m.to).filter(a => st.regions[a].owner === o));
       const loss = def.troops * area.reduce((a, x) => a + share(x), 0) * M_.kill;
       for (const a of area) hitRegion(st.regions[a], a === m.to);
       def.troops = Math.max(0, def.troops - loss);
@@ -240,7 +244,7 @@ function stepMissiles(st) {
       if (muShield(st, m.to)) { boom(st, { rid: m.to, t: st.t, kind: m.kind }); addLog(st, `🛡 ${st.J.provs[m.to].name}は結界に守られ、ミサイルは効かなかった`, o); continue; }   // ムーの王都の結界
       tr.city = 0; tr.factory = 0; tr.port = 0; tr.post = 0; tr.silo = 0; tr.sam = 0;
       tr.scar = Math.max(0, (tr.scar ?? 1) * 0.5); burn(tr, 0.5);
-      capture(st, m.to, -1);
+      capture(st, m.to, -1); reserveLost(st, o, [m.to]);
       addLog(st, `☢ ${st.J.provs[m.to].name}は焼け野原になった（荒廃度 ${Math.round(devOf(tr) * 100)}%）`, o);
     }
     st.ver = (st.ver || 0) + 1;

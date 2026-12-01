@@ -8,7 +8,7 @@ function sizeSum(st, f) { let s = 0; for (const r of st.regions) if (r.owner ===
 function defPer(st, f) { if (f < 0) return C.minGarrison; return st.factions[f].troops / sizeSum(st, f) + C.minGarrison * 0.2; }   // 1地域あたりの兵（密度）
 function modOf(st, rid, viaSea, port, from) {
   const r = st.regions[rid], fa = st.factions[r.owner];
-  let m = terrainOf(st, rid).mul + C.postBonus[Math.min(C.postCap, r.post || 0)]; if (riverOf(st, from, rid)) m *= TERRAIN.river; if (fa && fa.capital === rid) m *= C.capitalDef; if (viaSea && !port) m *= C.seaDef; return m;
+  let m = terrainOf(st, rid).mul + C.postBonus[Math.min(C.postCap, r.post || 0)]; if (riverOf(st, from, rid)) m *= TERRAIN.river; if (fa && fa.capital === rid) m *= C.capitalDef; if (viaSea && !port) m *= C.seaDef; if (st.J.space) m *= spaceLaneDefOf(st, from, rid); return m;
 }
 const defLossOf = (st, rid) => (st.regions[rid].owner >= 0 ? st.factions[st.regions[rid].owner].troops / sizeSum(st, st.regions[rid].owner) : 0);
 function atkCost(st, rid, attTroops, viaSea, port, from) {
@@ -31,7 +31,7 @@ function predict(st, f, def, troops) {
 // 攻撃元：目標に接する自領（港があれば港を優先）
 function originFor(st, f, rid) {
   const M = map(st.J); let best = null, bs = -1;
-  for (const a of M.adj[rid]) { const r = st.regions[a]; if (r.owner !== f) continue; const sea = laneType(st, a, rid) === 2; const s = (sea ? (r.port ? 2 : 0) : riverOf(st, a, rid) ? 2.5 : 3); /* 川を渡らずに済む隣を優先 */ if (s > bs) { bs = s; best = a; } }
+  for (const a of M.adj[rid]) { const r = st.regions[a]; if (r.owner !== f) continue; if (st.J.space && spaceSunBlocked(st, a, rid)) continue; /* 太陽に遮られた航路は通れない */ const sea = laneType(st, a, rid) === 2; const s = (sea ? (r.port ? 2 : 0) : riverOf(st, a, rid) ? 2.5 : 3); /* 川を渡らずに済む隣を優先 */ if (s > bs) { bs = s; best = a; } }
   return best;
 }
 function canAttack(st, f, rid) {

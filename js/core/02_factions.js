@@ -39,7 +39,7 @@ const BLOCS = {
 };
 // 日中台韓露：中国が圧倒的なので、日本で戦うと倍率を高く、中国で戦うと低く（ほかは国力から自動）
 Object.assign(FACTION_MUL, { 's:nations:中国': 0.6, 's:nations:日本': 2, 's:nations:韓国': 4, 's:nations:ロシア': 6, 's:nations:台湾': 8, 's:nations:北朝鮮': 10 });
-const CONT_JA = { Europe: 'ヨーロッパ', Asia: 'アジア', Africa: 'アフリカ', 'North America': '北アメリカ', 'South America': '南アメリカ', Oceania: 'オセアニア', Antarctica: '南極' };
+const CONT_JA = { Mercury: '水星', Venus: '金星', Earth: '地球', Moon: '月', Mars: '火星', Belt: '小惑星帯', Jupiter: '木星圏', Saturn: '土星圏', Uranus: '天王星圏', Neptune: '海王星圏', Europe: 'ヨーロッパ', Asia: 'アジア', Africa: 'アフリカ', 'North America': '北アメリカ', 'South America': '南アメリカ', Oceania: 'オセアニア', Antarctica: '南極' };
 const worldMap = (J, opts) => J.maps.find(m => m[0] === (opts || {}).map) || J.maps[0];
 // 世界地図のシナリオ（v2.21、全世界マップだけ）：国をいくつかの陣営にまとめる。groups：[名前, 略称, 首都にする国, 国力補正]
 //   遊び方は2通り：バランス（国力補正あり、ふつう）と史実（opts.wsHist：補正なし、国の力そのまま）
@@ -75,9 +75,10 @@ function factionDefs(J, opts = {}) {
       const cap = conts.has(J.provs[p.capital].cont) ? p.capital : ps.reduce((a, b) => b.pop > a.pop ? b : a).id;
       defs.push({ key: 'w' + p.key, name: p.name, short: p.short, prefs: [p.id], cap, group: CONT_JA[J.provs[cap].cont] || '' });
     }
-    if (opts.muExt && J.mu && !opts.mu && !opts.vsFukai && !opts.mwar && !opts.scenario && worldMap(J, opts)[0] === 'world') defs.push({ key: 'wmu', name: 'ムー帝国', short: 'ムー', prefs: [J.mu.pref], cap: J.mu.cap, group: 'ムー' });   // v2.31：拡張マップ「ムー大陸入り」（VSムー大陸をクリアすると選べる）
+    if (opts.muExt && J.mu && !opts.mu && !opts.vsFukai && !opts.mwar && !opts.scenario && worldMap(J, opts)[0] === 'world') defs.push({ key: 'wmu', name: 'ムー帝国', short: 'ムー', prefs: [J.mu.pref], cap: J.mu.cap, group: 'ムー' });
+    if (opts.atExt && J.atl && !opts.mu && !opts.atl && !opts.vsFukai && !opts.mwar && !opts.scenario && worldMap(J, opts)[0] === 'world') defs.push({ key: 'watl', name: 'アトランティス十王連合', short: 'アトランティス', prefs: J.atl.prefs.slice(), cap: J.atl.cap, group: 'アトランティス' });   // v2.32：拡張マップ「ムー＆アトランティス入り」（十王は1つの連合国として動く）   // v2.31：拡張マップ「ムー大陸入り」（VSムー大陸をクリアすると選べる）
     // 世界地図のシナリオ（v2.21）：陣営にまとめる。陣営に入らない国は中立国としてそのまま
-    const scK = opts.mwar && !opts.vsFukai ? 'mwar' : opts.scenario, WS = !opts.vsFukai && !opts.mu && scK && WORLD_SC[scK];   // ミサイル合戦（v2.24）は専用の陣営
+    const scK = opts.mwar && !opts.vsFukai ? 'mwar' : opts.scenario, WS = !opts.vsFukai && !opts.mu && !opts.atl && scK && WORLD_SC[scK];   // ミサイル合戦（v2.24）は専用の陣営
     if (WS && WS.hist && G.DATA_HIST && worldMap(J, opts)[0] === 'world') {   // v2.29：時代の国境の国どうしの同盟
       const H = G.DATA_HIST[WS.hist], nb = WS.groups.length, tag = 'h' + String(H.year).slice(2) + ':', out = [];
       for (const s of H.states) {
@@ -100,7 +101,7 @@ function factionDefs(J, opts = {}) {
     }
     // 大きな組み分け：大陸ごとに1勢力（2つ以上の大陸があるマップだけ）。首都はその大陸でGDPがいちばん大きい国の首都。
     // ロシアなど大陸をまたぐ国は地域ごとに分ける（extraProvs）
-    if (!opts.vsFukai && !opts.mwar && !opts.mu && opts.scenario === 'continents' && conts.size >= 2 && worldMap(J, opts)[0] !== 'eurasia') {   // v2.25：ユーラシアでは「大陸ごと」を選べない（欧州とアジアの2勢力になるだけ）
+    if (!J.space && !opts.vsFukai && !opts.mwar && !opts.mu && !opts.atl && opts.scenario === 'continents' && conts.size >= 2 && worldMap(J, opts)[0] !== 'eurasia') {   // v2.25：ユーラシアでは「大陸ごと」を選べない（欧州とアジアの2勢力になるだけ）
       const out = [];
       for (const c of conts) {
         const ds = defs.filter(d => J.provs[d.cap].cont === c); if (!ds.length) continue;

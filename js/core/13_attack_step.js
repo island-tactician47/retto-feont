@@ -33,7 +33,7 @@ function nextTarget(st, a, last, excl) {
 function capture(st, rid, f) {
   const r = st.regions[rid], old = r.owner, F = st.factions;
   if (st.cnt) { if (old >= 0) st.cnt[old]--; st.cnt[f]++; }
-  if (st.mu && st.muId != null && old === st.muId && f >= 0) st.muLast = f;   // ムー大陸：最後にムーの地域を取った国（沈めた国）
+  if (st.mu && old >= 0 && st.factions[old].anc && f >= 0 && !st.factions[f].anc) st.ancLast = f;   // ムー大陸：最後にムーの地域を取った国（沈めた国）
   r.owner = f; r.build = null; r.exo = false; st.ver = (st.ver || 0) + 1;   // exo：最初から本土と陸続きでない飛び地（v2.25）。取られたら外れる
   if (f === -1 && st.attacks) burntPrio(st, rid);   // v2.20：攻めていた地域が焼け野原になったら、攻撃軍が優先して取りにいく
   if (st.rep) st.rep.ev.push(Math.round(st.t * 10) / 10, rid, f);
@@ -106,7 +106,7 @@ function stepAttacks(st, dt) {
     const def = fk ? null : F[a.def];   // 腐海戦（v2.19）：相手は勢力ではない（st.factions を見ない）
     // 前線の数：兵が多いほど同時に多くの地域へ（最大4）。腐海戦は1地域のコストを密度の代わりに使う
     const dens = fk ? fkGCost(st, a.fkG) : defPer(st, a.def);
-    const want = clamp(Math.ceil(a.troops / (dens * 4 + 200)), 1, C.maxFronts * (st.war === a.att ? 2 : 1));   // 総力戦中は前線を2倍まで広げる
+    const want = clamp(Math.ceil(a.troops / (dens * 4 + 200)), 1, C.maxFronts * (warOf(st, a.att) ? 2 : 1));   // 総力戦中は前線を2倍まで広げる
     a.fronts = a.fronts.filter(x => isAtkT(st, a, x.rid) && originFor(st, a.att, x.rid) !== null);   // 取られた・つながらなくなった目標は外す（腐海戦で他国が先に取った地域も）
     while (a.fronts.length < want) { const nx = nextTarget(st, a, a.lastCap ?? null, new Set(a.fronts.map(x => x.rid))); if (nx === null) break; a.fronts.push({ rid: nx, prog: 0 }); }
     if (!a.fronts.length) { end(); continue; }

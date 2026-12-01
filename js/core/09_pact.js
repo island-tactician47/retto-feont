@@ -17,7 +17,7 @@ function canPropose(st, f, to) {
   const F = st.factions;
   if (to < 0 || to === f || !F[to] || !F[to].alive) return { ok: false, why: '相手がいない' };
   if (pactOf(st, f, to)) return { ok: false, why: allied(st, f, to) ? '同盟国' : '条約中' };
-  if (st.mu && (F[f].key === 'mu' || F[to].key === 'mu')) return { ok: false, why: 'ムー帝国は条約を結ばない' };
+  if (st.mu && (F[f].anc || F[to].anc)) return { ok: false, why: '古代帝国は条約を結ばない' };
   if (mwRivals(st, f, to)) return { ok: false, why: '冷戦の相手陣営とは条約を結べない' };
   const cd = (st.refused || {})[pk(f, to)];
   if (cd && st.t < cd) return { ok: false, why: `断られたばかり（あと${Math.ceil(cd - st.t)}秒）` };
@@ -40,7 +40,7 @@ function aiAccepts(st, to, from) {
   if (me.persona === '攻め') v -= 0.1; if (me.persona === '守り') v += 0.1;
   if (him.troops > me.troops * 4) v += 0.2;
   if (standing(st).late) v -= 0.25;   // 終盤は結びにくい
-  if (st.war === to) v -= 0.5;      // 総力戦中の国は結ばない
+  if (warOf(st, to)) v -= 0.5;      // 総力戦中の国は結ばない
   return rnd() < v;
 }
 function signPact(st, a, b) {
@@ -107,8 +107,8 @@ function aiDiplomacy(st, f) {
   if (L >= 0 && L !== f) { const pl = pactOf(st, f, L); if (pl && !pl.end && !pl.ally && rnd() < 0.15) breakPact(st, f, L); }
   // 破棄：もう攻める相手がいないのに、条約の相手がずっと弱い
   const late = standing(st).late;
-  if ((!open.length || late || st.war === f) && (fa.persona !== '守り' || late)) {   // 終盤は、攻める相手が残っていても、弱い条約相手との条約を切る
-    const lim = st.war === f ? 0.9 : late ? 0.6 : 0.35;
+  if ((!open.length || late || warOf(st, f)) && (fa.persona !== '守り' || late)) {   // 終盤は、攻める相手が残っていても、弱い条約相手との条約を切る
+    const lim = warOf(st, f) ? 0.9 : late ? 0.6 : 0.35;
     const weak = nb.map(o => pactOf(st, f, o)).filter(p => p && !p.end && !p.ally).map(p => (p.a === f ? p.b : p.a)).filter(o => maxTroops(st, o) < maxTroops(st, f) * lim).sort((a, b) => st.factions[a].troops - st.factions[b].troops)[0];
     if (weak !== undefined && rnd() < (late ? 0.15 : 0.3)) breakPact(st, f, weak);
   }

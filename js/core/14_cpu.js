@@ -17,7 +17,7 @@ function aiThink(st, f) {
   const fa = st.factions[f], D = DIFF[st.diff] || DIFF.normal, M = map(st.J);
   const mine = regionsOf(st, f); if (!mine.length) return;
   const mx = maxTroops(st, f);
-  const B = { n: D.acts + (st.war === f ? 2 : 0) };   // この回にできる行動の数（総力戦中は多め）
+  const B = { n: D.acts + (warOf(st, f) ? 2 : 0) };   // この回にできる行動の数（総力戦中は多め）
   const thr = { '攻め': 0.45, '慎重': 0.6, '守り': 0.7 }[fa.persona] / D.aggr;
   const wantAtk = fa.troops >= mx * thr;
   if (wantAtk) aiAttack(st, f, mine, mx, D, B);
@@ -40,7 +40,7 @@ function aiBuild(st, f, mine, B) {
       // 集積ボーナスと大都市の効果を見込んで、まとめて建てる（前線は少し避ける）
       const gain = kind => 1 + clusterOf(st, r.id, kind, 1) + CLUSTER.adj * map(st.J).land[r.id].filter(a => st.regions[a].owner === f && st.regions[a][kind]).length * 0.5;
       const safe = border ? 0.8 : 1;
-      if (r.city < ccapOf(p)) opts.push(['city', (1 + p.credits) * cityPopMul(st, r.id) * gain('city') * safe * (fa.persona === '守り' ? 1 : 1.2) * (st.war === f ? 1.8 : 1)]);   // 総力戦中は兵力（都市）寄り
+      if (r.city < ccapOf(p)) opts.push(['city', (1 + p.credits) * cityPopMul(st, r.id) * gain('city') * safe * (fa.persona === '守り' ? 1 : 1.2) * (warOf(st, f) ? 1.8 : 1)]);   // 総力戦中は兵力（都市）寄り
       if (r.factory < fcapOf(p)) opts.push(['factory', 3.5 * gain('factory') * safe]);
       if (r.port < C.portCap && M.coastal[r.id]) opts.push(['port', (M.adj[r.id].some(a => laneType(st, r.id, a) === 2 && st.regions[a].owner >= 0 && st.regions[a].owner !== f) && !r.port ? 2.5 : 1.6) * gain('port') * safe]);
       if (r.post < C.postCap && border && (fa.persona === '守り' || fa.capital === r.id)) opts.push(['post', (fa.capital === r.id ? 3 : 1.2) / (1 + r.post)]);
@@ -82,8 +82,8 @@ function aiFukai(st, f, mine, B) {
 function aiAttack(st, f, mine, mx, D, B) {
   if (B.n <= 0 || st.vs) return;   // VS腐海：国どうしは戦わない
   const fa = st.factions[f], M = map(st.J);
-  const sg = standing(st), war = sg.war === f, late = sg.late;
-  const muB = st.mu && fa.key === 'mu';   // VSムー大陸：ムーは本拠を空にしないよう、予備の兵を残して攻める
+  const sg = standing(st), war = warOf(st, f), late = sg.late;
+  const muB = st.mu && !!fa.anc;   // VSムー大陸：ムーは本拠を空にしないよう、予備の兵を残して攻める
   const thr = muB ? 0.6 : { '攻め': 0.45, '慎重': 0.6, '守り': 0.7 }[fa.persona] / D.aggr * (war ? 0.6 : 1);
   const myAtk = st.attacks.filter(a => a.att === f && a.def !== FUKAI);   // 腐海戦は数に入れない（v2.19）
   if (fa.troops < mx * thr || myAtk.length >= (war ? 4 : late ? 3 : 2)) return;
@@ -161,7 +161,7 @@ function aiMissiles(st, f, mine, B = { n: 9 }) {
   // 貯まるまでの時間で判断：今の収入で長くかかりすぎるなら、別のミサイルに切り替える（戦略核は高いので長めに待つ）
   if (fa.gold < need) { const wait = (need - fa.gold) / Math.max(1, goldRate(st, f)); if (wait > (fa.saving === 'strategic' ? 600 : 180) && rnd() < 0.05) fa.saving = null; return; }
   const kind = fa.saving;
-  fa.misNext = st.t + (D.mis[0] + rnd() * (D.mis[1] - D.mis[0])) * (st.war === f ? 0.5 : 1) * (st.mw ? MW.aiMis : 1);   // ミサイル合戦はよく撃つ   // 難しさに応じた間隔でしか撃たない（総力戦中は半分）
+  fa.misNext = st.t + (D.mis[0] + rnd() * (D.mis[1] - D.mis[0])) * (warOf(st, f) ? 0.5 : 1) * (st.mw ? MW.aiMis : 1);   // ミサイル合戦はよく撃つ   // 難しさに応じた間隔でしか撃たない（総力戦中は半分）
   const war = st.attacks.find(a => a.att === f), jtM = st.blocs && fa.al >= 0 && st.bt && st.bt[fa.al] ? st.bt[fa.al].m : -1;   // v2.29：同盟のミサイルの共同の目標
   let best = null, bv = 0;
   // 腐海に飲ませる値打ち：敵の地域の建物と残っている人口・経済（一位や憎い相手ほど高い。条約相手と自分は数えない）

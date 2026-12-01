@@ -147,11 +147,12 @@ function renderSel(force) {
   if (sel === null) { if ($('#sel').innerHTML) $('#sel').innerHTML = ''; selKey = ''; return; }
   const r = st.regions[sel], p = J.provs[sel], o = r.owner;
   const f = st.spectator ? null : me();
-  const key = [sel, o, st.mw ? st.defcon : '', st.regions[sel] && st.regions[sel].claim ? st.regions[sel].claim.f : '', r.prio && st.t < r.prio.until ? Math.ceil((r.prio.until - st.t) / 5) : '', !!(f && st.attacks.some(a => a.att === f.id && a.def === o && (o !== Fr.FUKAI || a.fkG === (r.fkG ?? null)))), r.city, r.factory, r.port, r.post, r.build ? r.build.kind : '', r.scar, r.fb, o === Fr.FUKAI ? Math.floor(st.t / 30) : '', f ? !!Fr.canAttack(st, f.id, sel) : '', f ? (Fr.siloFor(st, f.id, sel, 'cruise') != null) + '' + (Fr.siloFor(st, f.id, sel, 'ballistic') != null) : '', f && o >= 0 ? (c => c.ok + (c.why || '').replace(/[0-9]+/g, ''))(Fr.canPropose(st, f.id, o)) : '', f && o >= 0 && Fr.pactOf(st, f.id, o) ? Fr.pactOf(st, f.id, o).end : '', clusterKey(sel), terrainKey(sel)].join('|');
+  const key = [sel, J.space ? Math.floor(st.t / 5) : '', o, st.mw ? st.defcon : '', st.regions[sel] && st.regions[sel].claim ? st.regions[sel].claim.f : '', r.prio && st.t < r.prio.until ? Math.ceil((r.prio.until - st.t) / 5) : '', !!(f && st.attacks.some(a => a.att === f.id && a.def === o && (o !== Fr.FUKAI || a.fkG === (r.fkG ?? null)))), r.city, r.factory, r.port, r.post, r.build ? r.build.kind : '', r.scar, r.fb, o === Fr.FUKAI ? Math.floor(st.t / 30) : '', f ? !!Fr.canAttack(st, f.id, sel) : '', f ? (Fr.siloFor(st, f.id, sel, 'cruise') != null) + '' + (Fr.siloFor(st, f.id, sel, 'ballistic') != null) : '', f && o >= 0 ? (c => c.ok + (c.why || '').replace(/[0-9]+/g, ''))(Fr.canPropose(st, f.id, o)) : '', f && o >= 0 && Fr.pactOf(st, f.id, o) ? Fr.pactOf(st, f.id, o).end : '', clusterKey(sel), terrainKey(sel)].join('|');
   if (!force && key === selKey) { updSel(); return; } selKey = key;
   const pref = J.prefs[p.pref - 1];
   let h = `<div class="card"><div class="row"><h3>${esc(p.name)} <span class="small dim">${esc(pref.short)}</span></h3><button id="selX" style="min-height:28px;padding:0 8px">✕</button></div>
     <div class="small"><span class="dot" style="${o >= 0 ? dotStyle(st.factions[o]) : 'background:' + colorOf(o)}"></span>${o >= 0 ? esc(st.factions[o].name) : '—'}　${cityMark(sel)}人口${(Fr.effPop(st, sel) / 10000).toFixed(1)}万${(r.scar != null && r.scar < 1) || r.fd != null ? '<span class="bad">（被害後）</span>' : ''}・${fmt(p.area)}km²　${r.city ? '🏙' + r.city : ''}${r.factory ? ' 🏭' + r.factory : ''}${r.port ? ' ⚓' + (r.port > 1 ? r.port : '') : ''}${r.post ? ' 🛡' + (r.post > 1 ? r.post : '') : ''}${r.build ? ' 🚧' + Fr.BUILD[r.build.kind].name + '建設中' : ''}${(r.scar != null && r.scar < 1) || r.fd != null ? ` <span class="bad">荒廃度 ${Math.round((r.fd != null ? r.fd : 1 - r.scar) * 100)}%${r.fd != null && r.owner !== Fr.FUKAI ? '・不毛（勝利条件に数えない）' : ''}</span>` : ''}</div>${bonusLine(sel)}${terrainLine(sel)}`;
+  if (J.space) h += spaceRoutesHTML(sel);
   if (f && o === f.id) {
     h += `<div class="btns">${Object.entries(Fr.BUILD).map(([k, b]) => { const c = Fr.canBuild(st, f.id, sel, k); const cost = Fr.buildCost(st, f.id, k); return `<button data-b="${k}" ${c.ok ? '' : 'disabled'} title="${esc(b.text)}">${b.icon} ${b.name}<br><small>${c.ok || c.why === '金が足りない' ? '💰' + kfmt(cost) + nextBonus(k) : esc(c.why)}</small></button>`; }).join('')}</div>
       <div class="small dim">都市の上限${Fr.ccapOf(p)}段階（現実の人口密度・経済力から）・工場はどこでも${Fr.fcapOf(p)}段階・港は3段階まで。港・工場・都市は、重ねたり隣に並べたりすると集積ボーナス（同じ種類：重ねて1段階+15%・陸続きの隣1段階+10%、違う種類：同じ地域か隣の1段階ごとに+5%、上限+100%）。まとめるほど強いが、ミサイル（特に戦略核）でまとめて焼かれる</div>`;
@@ -229,4 +230,15 @@ function doAttack(rid) {
 }
 let toastT = 0;
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => { el.style.display = 'none'; }, 1800); }
-
+// 太陽系：選んだ地域から出る星の間の航路。いまの所要時間と、これからいちばん近づく時刻（そのときの所要時間）
+function spaceRoutesHTML(sel) {
+  const out = [], mm = s => `${Math.floor(s / 60)}分${String(Math.round(s % 60)).padStart(2, '0')}秒`;
+  for (const l of J.lanes) {
+    if (l[2] !== 2 || (l[0] !== sel && l[1] !== sel)) continue;
+    const b = l[0] === sel ? l[1] : l[0], eta = Fr.laneEta(st, sel, b);
+    if (Fr.spaceSunBlocked(st, sel, b)) { const nx = Fr.spaceSunNext(st, sel, b); out.push(`<div>☀ ${esc(J.provs[b].name)}（${esc(J.prefs[J.provs[b].pref - 1].short)}）　<b>太陽に遮られて通れない</b>${nx ? `（あと${mm(nx - st.t)}で通れる）` : ''}</div>`); continue; }
+    const nr = Fr.spaceNear(st, sel, b), dt = nr.t - st.t;
+    out.push(`<div>🚀 ${esc(J.provs[b].name)}（${esc(J.prefs[J.provs[b].pref - 1].short)}）　いま<b>${mm(eta)}</b>・守り×${Fr.spaceLaneDefOf(st, sel, b).toFixed(1)}${dt > 20 ? `・最短 ${mm(nr.eta)}（${Math.round(dt / 60)}分後）` : '・いま最短に近い'}</div>`);
+  }
+  return out.length ? `<div class="small dim" style="margin-top:4px">星の間の航路（兵が着くまで）：${out.join('')}</div>` : '';
+}

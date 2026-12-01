@@ -4,6 +4,7 @@
 function step(st, dt) {
   if (st.over) return;
   st.t += dt;
+  if (st.J.space) spacePose(st.J, st.t);   // 太陽系：星は公転する（位置は時刻の関数）
   const F = st.factions;
   st.cnt = F.map(() => 0); for (const r of st.regions) if (r.owner >= 0) st.cnt[r.owner]++;
   for (const f of F) {

@@ -33,6 +33,32 @@ function dotStyle(f) {   // 一覧の丸印（地図と同じ柄）
 }
 // 画面上の目印（攻撃・奪還・侵食の輪など）の大きさ：引いて見るほど小さく、寄るほど大きく（ほどほどに比例）
 const uk = () => Math.min(1.25, Math.max(0.32, Math.pow(view.sc / (J.world ? 0.5 : 1.5), 0.6)));
+// 太陽系の背景（地域ではない飾り）：軌道の輪・太陽・ガス惑星（木星・土星・天王星・海王星の本体）と土星の環
+// 太陽系：表示している時刻（リプレイ中はリプレイの時刻）の星の位置にする。星は平行移動だけなので、図形（cell）を動かして図形の控え（GEO）を作り直す（約0.1秒おき）
+let poseT = -1, poseWall = 0, poseVer = 0;
+function updateSpacePose() {
+  if (!J.space) return;
+  const t = replay ? replay.t : st.t, now = performance.now();
+  if (poseT >= 0 && (t === poseT || now - poseWall < 90)) return;
+  poseT = t; poseWall = now; Fr.spacePose(J, t);
+  const S = J.space;
+  for (const p of J.provs) { if (!p.cell0) p.cell0 = p.cell.map(r => r.slice()); const y = S.systems[p.sys], dx = 2 * y.dx, dy = 2 * y.dy; p.cell = p.cell0.map(r => r.map((v, i) => v + (i % 2 ? dy : dx))); }
+  GEO = null; poseVer++;
+}
+function drawSpaceBg(c) {
+  const S = J.space, sx = S.sun.x, sy = S.sun.y;
+  c.save(); c.lineWidth = 1.2 / view.sc; c.setLineDash([10 / view.sc, 14 / view.sc]); c.strokeStyle = 'rgba(120,150,200,0.22)';
+  for (const y of S.systems) { if (/^ast/.test(y.id)) continue; c.beginPath(); c.arc(sx, sy, y.ro, 0, Math.PI * 2); c.stroke(); }
+  c.setLineDash([]); c.strokeStyle = 'rgba(120,150,200,0.07)';
+  const ro = S.systems.filter(y => /^ast/.test(y.id)).map(y => y.ro), mid = (Math.min(...ro) + Math.max(...ro)) / 2; c.beginPath(); c.arc(sx, sy, mid, 0, Math.PI * 2); c.lineWidth = Math.max(...ro) - Math.min(...ro) + 90; c.stroke();
+  const g = c.createRadialGradient(sx, sy, 0, sx, sy, S.sun.r * 2.6); g.addColorStop(0, '#fff6c8'); g.addColorStop(0.35, '#ffd24a'); g.addColorStop(1, 'rgba(255,170,40,0)'); c.fillStyle = g; c.beginPath(); c.arc(sx, sy, S.sun.r * 2.6, 0, Math.PI * 2); c.fill();
+  for (const y of S.systems) for (const dc of y.deco) {
+    const x = y.cx0 + (y.dx || 0), yy = y.cy0 + (y.dy || 0);
+    if (dc.k === 'gas') { const gg = c.createRadialGradient(x - dc.r * 0.3, yy - dc.r * 0.3, dc.r * 0.1, x, yy, dc.r); gg.addColorStop(0, dc.c1); gg.addColorStop(1, dc.c2); c.fillStyle = gg; c.beginPath(); c.arc(x, yy, dc.r, 0, Math.PI * 2); c.fill(); }
+    else { c.strokeStyle = dc.c; c.lineWidth = 9; c.beginPath(); c.ellipse(x, yy, dc.r, dc.ry, -0.35, 0, Math.PI * 2); c.stroke(); c.lineWidth = 4; c.beginPath(); c.ellipse(x, yy, dc.r * 0.82, dc.ry * 0.82, -0.35, 0, Math.PI * 2); c.stroke(); }
+  }
+  c.restore();
+}
 function drawLayer() {
   updatePats();
   lctx.setTransform(1, 0, 0, 1, 0, 0); lctx.fillStyle = '#0a1422'; lctx.fillRect(0, 0, layer.width, layer.height);
@@ -43,6 +69,7 @@ function drawLayerBody() {
   const g = geo(), d = window.devicePixelRatio || 1;
   lctx.setTransform(view.sc * d, 0, 0, view.sc * d, (view.ox + WX * view.sc) * d, view.oy * d);
   const pm = new DOMMatrix().scale(1 / (view.sc * d));
+  if (J.space) drawSpaceBg(lctx);
   for (const pr of J.provs) { const r = st.regions[pr.id]; if (r.owner === -2) continue; if (r.owner >= 0 && patV[r.owner]) { const pt = patternFor(st.factions[r.owner].color, patV[r.owner], d); pt.setTransform(pm); lctx.fillStyle = pt; } else lctx.fillStyle = colorOf(r.owner); lctx.globalAlpha = 0.78; lctx.fill(g.cellPath[pr.id]); const dv = Fr.devOf(r); if (dv > 1e-9 || r.owner === Fr.FUKAI) { lctx.fillStyle = '#000'; lctx.globalAlpha = r.fd != null ? 0.55 * (Fr.fkBand(r.fd) / 5) + (r.owner === Fr.FUKAI && !(r.fd > 0) ? 0.04 : 0) : dv * 0.55; lctx.fill(g.cellPath[pr.id]); } }
   lctx.globalAlpha = 1;
   // 地域の境（細）と勢力の境（太）
@@ -151,6 +178,7 @@ function drawMountains(c) {
 }
 // 航路（水色の破線）と海峡（橙の破線）。どちらも陸続きではない（戦略核の弾頭は越えない）
 function drawLanes(c) {
+  if (J.space) return;   // 太陽系の航路は、毎フレーム描く（色が距離で変わる）drawSpaceLanes
   const far = view.sc < 0.25;
   c.save(); c.lineCap = 'round';
   for (const l of J.lanes) {
@@ -159,8 +187,8 @@ function drawLanes(c) {
     const pts = l[3] && l[3].length >= 4 ? l[3] : [J.provs[l[0]].x * 2, J.provs[l[0]].y * 2, nearX(J.provs[l[0]].x, J.provs[l[1]].x) * 2, J.provs[l[1]].y * 2];
     c.beginPath();
     for (let i = 0; i < pts.length; i += 2) { const p = W2S(pts[i] / 2, pts[i + 1] / 2); i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y); }
-    c.strokeStyle = 'rgba(5,10,18,0.7)'; c.lineWidth = t === 1 ? 4 : 3.2; c.setLineDash([]); if (!far) c.stroke();
-    c.strokeStyle = t === 1 ? '#ffb347' : '#7cc8ff'; c.globalAlpha = far ? 0.45 : 0.9; c.lineWidth = t === 1 ? 2 : 1.4; c.setLineDash(t === 1 ? [5, 3] : [4, 4]); c.stroke(); c.globalAlpha = 1;
+    c.strokeStyle = 'rgba(5,10,18,0.7)'; c.lineWidth = t === 1 ? 4 : 3.2; c.setLineDash([]); if (!far && !J.space) c.stroke();
+    c.strokeStyle = t === 1 ? '#ffb347' : '#7cc8ff'; c.globalAlpha = J.space ? (far ? 0.16 : 0.34) : far ? 0.45 : 0.9; c.lineWidth = t === 1 ? 2 : J.space ? 1 : 1.4; c.setLineDash(t === 1 ? [5, 3] : [4, 4]); c.stroke(); c.globalAlpha = 1;
   }
   c.restore();
 }
@@ -204,7 +232,7 @@ function labels() {
 }
 // 全体マップ（PC版だけ、右下）。勢力の色で塗った小さな地図に、いま見ている範囲を枠で示す。クリック・ドラッグでそこへ移動
 const mini = document.createElement('canvas'); mini.id = 'mini'; document.body.appendChild(mini);
-const miniOff = document.createElement('canvas'); let miniVer = -1, miniT = 0, miniG = null;
+const miniOff = document.createElement('canvas'); let miniVer = -1, miniT = 0, miniG = null, miniPose = -1;
 function miniGeom() {
   let b = activeBox(); if (b.x0 === Infinity) return null;
   if (J.wrap && b.x1 - b.x0 > J.W * 0.6) b = { x0: 0, x1: J.W, y0: b.y0, y1: b.y1 };
@@ -215,9 +243,9 @@ function miniGeom() {
 function drawMini() {
   if (!st || getComputedStyle(mini).display === 'none') return;
   const now = performance.now() / 1000, d = window.devicePixelRatio || 1;
-  if (!miniG || (st.ver !== miniVer && now - miniT > 0.8)) {
+  if (!miniG || ((st.ver !== miniVer || (J.space && poseVer !== miniPose)) && now - miniT > (J.space ? 0.5 : 0.8))) {
     const g = miniGeom(); if (!g) return;
-    miniG = g; miniVer = st.ver; miniT = now;
+    miniG = g; miniVer = st.ver; miniT = now; miniPose = poseVer;
     miniOff.width = g.w * d; miniOff.height = g.h * d; mini.width = g.w * d; mini.height = g.h * d; mini.style.width = g.w + 'px'; mini.style.height = g.h + 'px';
     const c = miniOff.getContext('2d'), G = geo(); c.fillStyle = '#0a1422'; c.fillRect(0, 0, miniOff.width, miniOff.height);
     for (const sh of J.wrap ? [0, -J.W] : [0]) {
@@ -241,10 +269,11 @@ mini.addEventListener('pointerdown', e => { miniDown = true; mini.setPointerCapt
 mini.addEventListener('pointermove', e => { if (miniDown) miniGo(e); });
 mini.addEventListener('pointerup', () => { miniDown = false; }); mini.addEventListener('pointercancel', () => { miniDown = false; });
 function draw() {
+  updateSpacePose();
   normView();
   drawMini();
   const d = window.devicePixelRatio || 1;
-  const key = [st.ver, view.sc.toFixed(4), Math.round(view.ox), Math.round(view.oy), cv.width, cv.height].join('|');
+  const key = [st.ver, J.space ? poseVer : '', view.sc.toFixed(4), Math.round(view.ox), Math.round(view.oy), cv.width, cv.height].join('|');
   if (key !== layerKey) { drawLayer(); layerKey = key; }
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(layer, 0, 0);
   ctx.setTransform(d, 0, 0, d, 0, 0);
@@ -252,7 +281,33 @@ function draw() {
   for (const w of wraps()) { WX = w; drawOver(d); }
   WX = 0;
 }
+// 太陽系の星の間の航路：色が「いまの所要時間」を表す（緑＝近い・短い、赤＝遠い・長い）。地域を選ぶと、その地域から出る航路だけ太く明るくなり、所要時間と、縮んでいる(▼)か伸びている(▲)かを出す
+function drawSpaceLanes(c) {
+  const mm = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`, T = replay ? replay.t : st.t;
+  c.save(); c.lineCap = 'round'; c.font = 'bold 12px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  for (const l of J.lanes) {
+    if (l[2] !== 2) continue;
+    // プレイ中は「自国の地域と、他国・空き地の地域」をつなぐ航路だけ描く（全部描くとぐちゃぐちゃになる）。自国どうしの航路は薄く。選んだ地域の航路は常に描く
+    let mineBoth = false;
+    if (!st.spectator && st.player >= 0 && !(sel !== null && (l[0] === sel || l[1] === sel))) {
+      const oa = st.regions[l[0]].owner, ob = st.regions[l[1]].owner, ma = oa === st.player, mb = ob === st.player;
+      if (!ma && !mb) continue;
+      if (ma && mb) mineBoth = true; else if ((ma ? ob : oa) === -2) continue;
+    }
+    const a = J.provs[l[0]], b = J.provs[l[1]], eta = Fr.laneEta(st, l[0], l[1]), k = Math.max(0, Math.min(1, (eta - 15) / 280)), hue = Math.round(130 - 130 * k), hot = sel !== null && (l[0] === sel || l[1] === sel), blk = Fr.spaceSunBlockedAt(J, l[0], l[1], T);   // blk：太陽に遮られて通れない（灰色）
+    const p = W2S(a.x, a.y), q = W2S(b.x, b.y);
+    c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(q.x, q.y);
+    if (hot) { c.strokeStyle = 'rgba(5,10,18,0.85)'; c.lineWidth = 5.5; c.setLineDash([]); c.stroke(); }
+    c.strokeStyle = blk ? 'hsl(0,0%,52%)' : `hsl(${hue},85%,${hot ? 62 : 55}%)`; c.globalAlpha = blk ? (hot ? 0.8 : 0.16) : hot ? 1 : mineBoth ? 0.14 : 0.45; c.lineWidth = hot ? 3 : 1.5; c.setLineDash(hot ? [] : [6, 5]); c.stroke(); c.globalAlpha = 1;
+    if (hot) {
+      const d0 = Fr.spaceDistAt(J, l[0], l[1], T), d1 = Fr.spaceDistAt(J, l[0], l[1], T + 30), txt = blk ? '☀遮断' : mm(eta) + (d1 < d0 - 2 ? ' ▼' : d1 > d0 + 2 ? ' ▲' : ''), mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2;
+      c.setLineDash([]); c.lineWidth = 4; c.strokeStyle = 'rgba(5,10,18,0.9)'; c.strokeText(txt, mx, my); c.fillStyle = blk ? '#b8b8b8' : `hsl(${hue},85%,72%)`; c.fillText(txt, mx, my);
+    }
+  }
+  c.restore();
+}
 function drawOver(d) {
+  if (J.space) drawSpaceLanes(ctx);
   const tnow = performance.now() / 1000;
   // ミサイル（弧と弾頭）
   const NOW = replay ? replay.t : st.t;
