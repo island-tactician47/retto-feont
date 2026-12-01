@@ -9,7 +9,7 @@ const resetAuto = () => Object.assign(autoSet, AUTO_DEF);
 try { localStorage.removeItem('front_auto'); } catch (e) {}
 function showAuto() {
   if (!st || st.spectator || st.over) { toast('自動投資は自分で戦っているときだけ使えます'); return; }
-  const f = me(), modes = [['gold', '💰 金額（毎秒の収入）'], ['troops', '⚔ 最大兵力'], ['even', '⚖ 均等']], res = [0, 50000, 100000, 500000, 1000000, 5000000];
+  const f = me(), modes = [['gold', '💰 金額（毎秒の収入）'], ['troops', '⚔ 最大兵力'], ['even', '⚖ 均等']], res = [0, 50000, 100000, 500000, 1000000, 5000000, 10000000, 50000000];   // v2.35：10M・50M を追加
   const box = overlay(`<h3>🏗 自動投資</h3>
     <div class="small dim">いちばん効く所から順に、都市・工場・港（と防空基地）をまとめて建てます（集積ボーナスも計算に入れる）。今の金：💰${kfmt(f.gold)}</div>
     <h4>重視するもの</h4><div class="chips">${modes.map(([k, l]) => `<button data-am="${k}" class="${autoSet.mode === k ? 'on' : ''}">${l}</button>`).join('')}</div>

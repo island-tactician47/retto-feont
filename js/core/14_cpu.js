@@ -132,11 +132,30 @@ function aiMissiles(st, f, mine, B = { n: 9 }) {
     return;
   }
   const enemySilo = st.regions.some(r => r.owner >= 0 && r.owner !== f && r.silo);
-  // 防空基地：敵がミサイル基地を持っていて、県庁が守られていなければ
-  if (enemySilo && fa.gold >= buildCost(st, f, 'sam') && rnd() < 0.5) {
-    const cap = st.regions[fa.capital];
-    const covered = mine.some(r => r.sam && pdist(st, r.id, fa.capital) <= SAM_R);
-    if (cap && cap.owner === f && !covered && !cap.build && build(st, f, fa.capital, 'sam')) { B.n--; return; }
+  // 防空基地（v2.35：難しさで守る範囲が変わる）：敵がミサイル基地を持っているとき、守備範囲にまだ入っていない重要な地域に建てる（範囲の重ね掛けはしない）。
+  //   やさしい＝首都だけ（従来どおり）／ふつう＝首都・ミサイル基地・巨大都市（人口500万以上）／むずかしい＝さらに人口100万以上の都市／超難＝さらに人口50万以上の都市と、都市・工場が集まる地域。
+  //   基数の上限（1・3・8・12）と、お金の余裕（ふつうは価格の1.5倍・むずかしい以上は価格ちょうど）、判断の頻度（むずかしい以上は80%）でお金を使いすぎないようにする
+  const lv = { easy: 0, normal: 1, hard: 2, veryhard: 3 }[st.diff] ?? 1;
+  if (enemySilo && rnd() < (lv >= 2 ? 0.8 : 0.5)) {
+    const isSam = r => r.sam || (r.build && r.build.kind === 'sam');
+    const cost = buildCost(st, f, 'sam'), keep = fa.saving && MISSILE[fa.saving] ? missileCost(st, f, fa.saving) : 0;   // keep：ミサイルのために貯めているお金は削らない
+    if (mine.filter(isSam).length < [1, 3, 8, 12][lv] && fa.gold >= cost * (lv >= 2 ? 1 : lv === 1 ? 1.5 : 1) + keep) {
+      const need = [];   // まだ守備範囲に入っていない重要な地域と、その重要度
+      for (const r of mine) {
+        if (lv === 0 && r.id !== fa.capital) continue;
+        const e = st.J.provs[r.id].pop * (r.scar ?? 1) / (st.J.space ? 60 : 1);   // 太陽系は人口が世界の合計にスケールされている（約60倍）ので、割って比べる
+        const s = r.id === fa.capital ? 100 : lv === 0 ? 0 : r.silo ? 60 : e >= 5e6 ? 50 : lv >= 2 && e >= 1e6 ? 30 : lv >= 3 && e >= 5e5 ? 20 : lv >= 3 && r.city + r.factory >= 4 ? 15 : 0;
+        if (s > 0 && !mine.some(x => isSam(x) && pdist(st, x.id, r.id) <= SAM_R)) need.push({ r, s });
+      }
+      // 置き場所：守られていない重要な地域を、守備範囲にいちばん多く（重要度の合計で）含められる所（重なりを避けて、少ない基数で広く守る）
+      let best = null, bg = 0;
+      for (const c of need) {
+        if (c.r.build) continue;
+        let g = 0; for (const d of need) if (d === c || pdist(st, c.r.id, d.r.id) <= SAM_R) g += d.s;
+        if (g > bg) { bg = g; best = c.r; }
+      }
+      if (best && build(st, f, best.id, 'sam')) { B.n--; return; }
+    }
   }
   // ミサイル基地：金が余り、敵と接していれば
   const siloN = mine.filter(r => r.silo || (r.build && r.build.kind === 'silo')).length;   // ミサイル合戦（v2.24）：大きい国は基地を増やす
