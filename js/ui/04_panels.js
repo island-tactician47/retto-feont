@@ -35,7 +35,7 @@ $('#speed').onclick = e => {
 // 勝利までの目安のメーター
 function vpBar(fid) { const v = Fr.victoryProgress(st, fid), p = Math.round(v.pct * 100); return `<span title="勝利までの目安：${esc(v.text)}">🏁 ${p}%<span class="tbar vbar"><i style="width:${p}%"></i></span><small> ${esc(v.text)}</small></span>`; }
 const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-const blocCol = al => hsl2hex(st.blocs[al].hue, 70, 62);   // 陣営の代表色（勢力表・地域カードの文字）
+const blocCol = al => hsl2hex(st.blocs[al].hue ?? [210, 285][al] ?? 0, 70, 62);   // 陣営の代表色（勢力表・地域カードの文字）
 let boardMin = isNarrow();
 function renderBoard() {
   const rows = st.factions.filter(f => f.alive).map(f => ({ f, n: Fr.regionsOf(st, f.id).length, mx: Fr.maxTroops(st, f.id) })).sort((a, b) => b.mx - a.mx);   // 最大国力（兵力の上限）の順

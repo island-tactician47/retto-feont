@@ -75,8 +75,9 @@ function factionDefs(J, opts = {}) {
       const cap = conts.has(J.provs[p.capital].cont) ? p.capital : ps.reduce((a, b) => b.pop > a.pop ? b : a).id;
       defs.push({ key: 'w' + p.key, name: p.name, short: p.short, prefs: [p.id], cap, group: CONT_JA[J.provs[cap].cont] || '' });
     }
+    if (opts.muExt && J.mu && !opts.mu && !opts.vsFukai && !opts.mwar && !opts.scenario && worldMap(J, opts)[0] === 'world') defs.push({ key: 'wmu', name: 'ムー帝国', short: 'ムー', prefs: [J.mu.pref], cap: J.mu.cap, group: 'ムー' });   // v2.31：拡張マップ「ムー大陸入り」（VSムー大陸をクリアすると選べる）
     // 世界地図のシナリオ（v2.21）：陣営にまとめる。陣営に入らない国は中立国としてそのまま
-    const scK = opts.mwar && !opts.vsFukai ? 'mwar' : opts.scenario, WS = !opts.vsFukai && scK && WORLD_SC[scK];   // ミサイル合戦（v2.24）は専用の陣営
+    const scK = opts.mwar && !opts.vsFukai ? 'mwar' : opts.scenario, WS = !opts.vsFukai && !opts.mu && scK && WORLD_SC[scK];   // ミサイル合戦（v2.24）は専用の陣営
     if (WS && WS.hist && G.DATA_HIST && worldMap(J, opts)[0] === 'world') {   // v2.29：時代の国境の国どうしの同盟
       const H = G.DATA_HIST[WS.hist], nb = WS.groups.length, tag = 'h' + String(H.year).slice(2) + ':', out = [];
       for (const s of H.states) {
@@ -99,7 +100,7 @@ function factionDefs(J, opts = {}) {
     }
     // 大きな組み分け：大陸ごとに1勢力（2つ以上の大陸があるマップだけ）。首都はその大陸でGDPがいちばん大きい国の首都。
     // ロシアなど大陸をまたぐ国は地域ごとに分ける（extraProvs）
-    if (!opts.vsFukai && !opts.mwar && opts.scenario === 'continents' && conts.size >= 2 && worldMap(J, opts)[0] !== 'eurasia') {   // v2.25：ユーラシアでは「大陸ごと」を選べない（欧州とアジアの2勢力になるだけ）
+    if (!opts.vsFukai && !opts.mwar && !opts.mu && opts.scenario === 'continents' && conts.size >= 2 && worldMap(J, opts)[0] !== 'eurasia') {   // v2.25：ユーラシアでは「大陸ごと」を選べない（欧州とアジアの2勢力になるだけ）
       const out = [];
       for (const c of conts) {
         const ds = defs.filter(d => J.provs[d.cap].cont === c); if (!ds.length) continue;

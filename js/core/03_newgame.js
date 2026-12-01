@@ -6,13 +6,14 @@ function newGame(J, opts = {}) {
   if (!J.world) { const sc0 = opts.map !== 'region' && opts.map !== 'kanto' && opts.scenario && SCENARIOS[opts.scenario]; if (sc0) opts = { ...opts, korea: opts.korea || !!sc0.korea, china: opts.china || !!sc0.china, sakhalin: opts.sakhalin || !!sc0.sakhalin }; }   // 朝鮮半島を含むシナリオ
   const defs = factionDefs(J, opts);
   const prefOwner = {};
-  const st = { J, t: 0, opts, diff: opts.difficulty || 'normal', spectator: !!opts.spectator, player: -1, over: null, log: [], attacks: [], nextAtk: 1, pacts: [], requests: [], refused: {}, betrayed: {}, noPact: opts.noPact === true, fukai: !!J.world && (opts.fukai !== false || !!opts.vsFukai), vs: !!J.world && !!opts.vsFukai, mw: !!J.world && !!opts.mwar && !opts.vsFukai, defcon: 5, tension: 0 };   // mw：ミサイル合戦（v2.24）   // vs：VS腐海モード（v2.23）
+  const st = { J, t: 0, opts, diff: opts.difficulty || 'normal', spectator: !!opts.spectator, player: -1, over: null, log: [], attacks: [], nextAtk: 1, pacts: [], requests: [], refused: {}, betrayed: {}, noPact: opts.noPact === true, fukai: !!J.world && (opts.fukai !== false || !!opts.vsFukai), vs: !!J.world && !!opts.vsFukai, mu: !!J.world && !!J.mu && !!opts.mu && !opts.vsFukai && !opts.mwar, mw: !!J.world && !!opts.mwar && !opts.vsFukai, defcon: 5, tension: 0 };   // mw：ミサイル合戦（v2.24）   // vs：VS腐海モード（v2.23）
   st.factions = defs.map((d, i) => ({ id: i, key: d.key, name: d.name, short: d.short, group: d.group, color: PALETTE[i % PALETTE.length], prefs: d.prefs, capital: d.cap, alive: true, troops: 0, gold: 300, ai: true, think: rnd() * 2, persona: ['攻め', '慎重', '守り'][i % 3], china: d.china || null, peak: 0, scMul: d.scMul || 1, ...(defs.blocs ? { al: d.al ?? -1 } : {}) }));
+  if (st.mu) { st.blocs = [{ name: '人類連合', short: '人類' }, { name: 'ムー帝国', short: 'ムー' }]; st.factions.forEach(f => { f.al = -1; }); }   // v2.31：VSムー大陸。浮上するまで各国はばらばら、浮上したら人類連合（同盟）になる
   if (defs.blocs) st.blocs = defs.blocs.map(b => ({ ...b }));   // v2.29：同盟（陣営）。faction.al が陣営の番号（-1は中立国）
   st.factions.forEach(f => f.prefs.forEach(p => { prefOwner[p] = f.id; }));
   const extraOwner = {}; defs.forEach((d, i) => (d.extraProvs || []).forEach(r => { extraOwner[r] = i; }));   // シナリオで県の一部だけ別の勢力に入れる地域
-  st.regions = J.provs.map(p => ({ id: p.id, owner: extraOwner[p.id] ?? prefOwner[p.pref] ?? -2, city: 0, factory: 0, port: 0, post: 0, silo: 0, sam: 0, build: null }));
-  if (J.world) { const conts = new Set(worldMap(J, opts)[2]); for (const r of st.regions) if (!conts.has(J.provs[r.id].cont)) r.owner = -2; }
+  st.regions = J.provs.map(p => ({ id: p.id, owner: extraOwner[p.id] ?? prefOwner[p.pref] ?? -2, city: opts.muExt && J.mu && p.pref === J.mu.pref ? p.muCity || 0 : 0, factory: 0, port: 0, post: 0, silo: 0, sam: 0, build: null }));
+  if (J.world) { const conts = new Set(worldMap(J, opts)[2]); for (const r of st.regions) if (!conts.has(J.provs[r.id].cont) && !(opts.muExt && J.mu && J.provs[r.id].cont === 'Mu')) r.owner = -2; }
   const SC = !J.world && opts.map !== 'region' && opts.map !== 'kanto' && opts.scenario && SCENARIOS[opts.scenario];
   const pk = J.world ? (opts.playerKey || (defs.some(d => d.key === 'wJPN') ? 'wJPN' : (defs.find(d => /^h\d\d:JP$/.test(d.key)) || defs[0]).key)) : opts.playerKey || (SC ? scenarioKey(opts.scenario, SC.groups[SC.def]) : opts.map === 'region' ? 'g:関東' : 'p13');
   const pi = st.factions.findIndex(f => f.key === pk);
@@ -142,6 +143,37 @@ function mwInfluence(st) {   // 影響力：地域の割合＋収入の割合（
   return F.map(f => ({ f, v: n(f) / land + goldRate(st, f.id) / gold })).sort((a, b) => b.v - a.v);
 }
 const infHas = (x, id) => x.ids ? x.ids.includes(id) : x.f.id === id;   // 影響力の行に、その国が入っているか
+// VSムー大陸（v2.31、世界地図）：開始からしばらくは、ふつうの世界の戦い。MU.T 秒たつと、太平洋に超絶国力のムー大陸（data/data-mu.js の232地域）が突如浮上し、全世界に宣戦布告する。
+//   浮上した瞬間、ムー以外の国はすべて「人類連合」の同盟になる（国どうしの戦いはやみ、なるべく同じ相手＝ムーを大勢で攻める。同盟の仕組みを使う）。
+//   勝ち：王都ラ・ムーを取ると（ミサイルで焼いただけではだめ）、ムー大陸は海に沈む（人類の勝ち）。負け：自国が滅ぶか、ムーが世界の MU.lose を支配する。ムーとは条約を結べない
+const MU = { T: { easy: 720, normal: 600, hard: 480, veryhard: 420 }, warn: 60, mul: { easy: 12, normal: 22, hard: 34, veryhard: 50 }, def: { easy: 2, normal: 3, hard: 4, veryhard: 5 }, lose: 0.35, gold: 4000 };   // mul：国力（兵力の上限と収入）の補正、def：攻める側の損の倍率（守りの固さ）。全地域に防衛拠点も
+const muShield = (st, rid) => st.mu && st.muId != null && rid === st.J.mu.cap && st.factions[st.muId].alive;   // 王都ラ・ムーの結界：ミサイルでは焼けない（取るには攻め落とすしかない）
+function stepMu(st) {
+  const J = st.J, T = MU.T[st.diff] ?? MU.T.normal;
+  if (st.muRose != null) { { const o = st.regions[J.mu.cap].owner; if (st.factions[st.muId].alive && o >= 0 && o !== st.muId) muSink(st); } return; }   // 王都を「取られた」ときだけ沈む（ミサイルで焼け野原になっただけでは沈まない。焼けたら、人類が取りにいく）
+  if (!st.muWarned && st.t >= T - MU.warn) { st.muWarned = true; const m = '🌊 太平洋の海底に異変…大きな何かが浮かび上がろうとしている（あと' + MU.warn + '秒）'; addLog(st, m, -1); news(st, m, st.factions.map(f => f.id), 'warn'); }
+  if (st.t >= T) muRise(st);
+}
+function muRise(st) {
+  const J = st.J, id = st.factions.length, D_ = J.mu, F = st.factions;
+  F.push({ id, key: 'mu', name: 'ムー帝国', short: 'ムー', group: 'ムー', color: '#b44dff', prefs: [D_.pref], capital: D_.cap, alive: true, troops: 0, gold: MU.gold, ai: true, think: rnd() * 2, persona: '攻め', china: null, peak: 0, scMul: MU.mul[st.diff] ?? MU.mul.normal, al: 1 });
+  for (let i = D_.first; i < D_.first + D_.n; i++) { st.regions[i].owner = id; if (st.rep) st.rep.ev.push(Math.round(st.t * 10) / 10, i, id); }
+  st.muId = id; st.muRose = st.t; st.activeN = st.regions.filter(r => r.owner >= 0).length;
+  for (const f of F) if (f.id !== id && f.alive) f.al = 0;   // 人類連合
+  for (const a of st.attacks.slice()) if (a.def !== id && a.att !== id && a.def >= 0 && F[a.att].al === 0 && F[a.def].al === 0) { F[a.att].troops += a.troops; st.attacks.splice(st.attacks.indexOf(a), 1); }   // 国どうしの攻撃は引き上げる
+  for (let i = D_.first; i < D_.first + D_.n; i++) { st.regions[i].post = C.postCap; st.regions[i].city = J.provs[i].muCity || 0; }   // 古代の要塞（防衛拠点3段）
+  F[id].defMul = MU.def[st.diff] ?? MU.def.normal;
+  const f = F[id]; f.mx0 = maxTroops(st, id); f.troops = f.mx0 * 0.9; f.peak = f.start = regionsOf(st, id).length;
+  const m = '🌊 ムー大陸が浮上した！ ムー帝国が全世界に宣戦布告。各国は同盟して「人類連合」となり、ムーに立ち向かう（王都ラ・ムーを落とせば、ムー大陸は海に沈む）';
+  addLog(st, m, -1); news(st, m, F.map(x => x.id), 'bad'); st.ver = (st.ver || 0) + 1;
+}
+function muSink(st) {   // 王都が落ちた：ムー大陸は海に沈む（残りの地域も消える）
+  const F = st.factions, mu = F[st.muId];
+  for (const a of st.attacks.slice()) if (a.def === mu.id || a.att === mu.id) { if (a.att !== mu.id) F[a.att].troops += a.troops; st.attacks.splice(st.attacks.indexOf(a), 1); }
+  for (const r of st.regions) if (r.owner === mu.id) { r.owner = -2; r.city = r.factory = r.port = r.post = r.silo = r.sam = 0; r.build = null; r.claim = null; if (st.rep) st.rep.ev.push(Math.round(st.t * 10) / 10, r.id, -2); }
+  mu.alive = false; mu.troops = 0; (st.elim = st.elim || []).push({ f: mu.id, by: st.muLast ?? -1, t: st.t }); st.muSunk = st.t;
+  const m = '🌊 王都ラ・ムーが陥落し、ムー大陸は海に沈んだ！'; addLog(st, m, -1); news(st, m, F.map(x => x.id), 'good'); st.ver = (st.ver || 0) + 1;
+}
 const DEFCON_TXT = { 5: '平時', 4: '警戒', 3: '緊迫', 2: '核の危機', 1: '全面戦争' };
 function stepMW(st, dt) {
   st.tension = Math.max(0, (st.tension || 0) - MW.decay * dt);

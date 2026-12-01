@@ -15,7 +15,7 @@ function step(st, dt) {
   for (const r of st.regions) if (r.build) { r.build.left -= dt; if (r.build.left <= 0) { r[r.build.kind] = (r[r.build.kind] || 0) + 1; r.build = null; st.ver = (st.ver || 0) + 1; } }
   stepAttacks(st, dt);
   st.encT = (st.encT || 0) + dt;
-  stepMissiles(st); stepClaims(st, dt); stepReserve(st, dt); if (st.vs) stepVS(st); if (st.mw) stepMW(st, dt); stepFukai(st, dt);
+  stepMissiles(st); stepClaims(st, dt); stepReserve(st, dt); if (st.vs) stepVS(st); if (st.mw) stepMW(st, dt); if (st.mu) stepMu(st); stepFukai(st, dt);
   if (st.encT >= 1) { st.encT = 0; snapshot(st); if (!st.pacts) { st.pacts = []; st.requests = []; st.refused = {}; st.betrayed = {}; } stepPacts(st); stepEnclosure(st); if (st.fukai) stepIsolated(st); if (st.blocs) stepBlocs(st); for (const f of F) if (f.alive) f.peak = Math.max(f.peak, regionsOf(st, f.id).length); }
   for (const f of F) {
     if (!f.alive || !f.ai) continue;

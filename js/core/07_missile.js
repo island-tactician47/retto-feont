@@ -103,6 +103,7 @@ function hitStrategic(st, m) {
   const sn = landed.map(x => ({ x, o: st.regions[x].owner, s: snapR(st, x) }));
   for (const x of landed) {
     const r = st.regions[x];
+    if (muShield(st, x)) { boom(st, { rid: x, t: st.t, kind: x === m.to ? 'ballistic' : 'cruise' }); continue; }   // ムーの王都の結界
     r.city = 0; r.factory = 0; r.port = 0; r.post = 0; r.silo = 0; r.sam = 0; r.build = null; r.claim = null;
     r.scar = Math.max(0, (r.scar ?? 1) * (x === m.to ? 0.2 : 0.5)); burn(r, x === m.to ? 0.2 : 0.5);
     boom(st, { rid: x, t: st.t, kind: x === m.to ? 'ballistic' : 'cruise' });
@@ -225,6 +226,7 @@ function stepMissiles(st) {
       const loss = def.troops * share(m.to) * M_.kill;
       hitRegion(tr, false); def.troops = Math.max(0, def.troops - loss);
       // 着弾した地域は焼け野原：領土から外れ、取り直しても人口と経済は元の8割まで（重ねて撃たれると掛け算、下限2割）
+      if (muShield(st, m.to)) { boom(st, { rid: m.to, t: st.t, kind: m.kind }); addLog(st, `🛡 ${st.J.provs[m.to].name}は結界に守られ、ミサイルは効かなかった`, o); continue; }   // ムーの王都の結界
       tr.city = 0; tr.factory = 0; tr.port = 0; tr.post = 0; tr.silo = 0; tr.sam = 0;
       tr.scar = Math.max(0, (tr.scar ?? 1) * 0.8); burn(tr, 0.8);
       capture(st, m.to, -1);
@@ -235,6 +237,7 @@ function stepMissiles(st) {
       for (const a of area) hitRegion(st.regions[a], a === m.to);
       def.troops = Math.max(0, def.troops - loss);
       // 目標の地域は焼け野原：誰のものでもなくなる（隣の勢力が兵を出して取り直せる）
+      if (muShield(st, m.to)) { boom(st, { rid: m.to, t: st.t, kind: m.kind }); addLog(st, `🛡 ${st.J.provs[m.to].name}は結界に守られ、ミサイルは効かなかった`, o); continue; }   // ムーの王都の結界
       tr.city = 0; tr.factory = 0; tr.port = 0; tr.post = 0; tr.silo = 0; tr.sam = 0;
       tr.scar = Math.max(0, (tr.scar ?? 1) * 0.5); burn(tr, 0.5);
       capture(st, m.to, -1);

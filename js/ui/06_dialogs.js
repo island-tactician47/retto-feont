@@ -52,6 +52,7 @@ function overlay(html, buttons, keep) {   // keep：閉じたら開く前の一�
 function showSetup() {
   const keepScroll = $('#overlay').style.display === 'flex' && $('#ovbox').querySelector('[data-mp]') ? $('#ovbox').scrollTop : 0;
   if (setup.map !== 'all' || setup.scenario) { setup.korea = false; setup.sakhalin = false; setup.china = false; }
+  if (!J.world || setup.map !== 'world' || setup.scenario || setup.vsFukai || setup.mwar || setup.mu || !muUnlocked()) setup.muExt = false;
   const SC = setup.map === 'all' && setup.scenario ? Fr.SCENARIOS[setup.scenario] : null;
   const defs = Fr.factionDefs(J, setup);
   if (!defs.some(d => d.key === setup.playerKey)) setup.playerKey = J.world ? (defs.some(d => d.key === 'wJPN') ? 'wJPN' : (defs.find(d => /^h\d\d:JP$/.test(d.key)) || defs.slice().sort((a, b) => (b.pop ?? J.prefs[b.prefs[0] - 1].pop) - (a.pop ?? J.prefs[a.prefs[0] - 1].pop))[0]).key) : setup.map === 'region' ? 'g:関東' : SC ? Fr.scenarioKey(setup.scenario, SC.groups[SC.def]) : 'p13';
@@ -73,15 +74,16 @@ function showSetup() {
   const wm = J.world && J.maps.find(m => m[0] === setup.map), wsc = wm && wm[2].length >= 2 && setup.map !== 'eurasia';   // v2.25：ユーラシアには「開始の配置」の選択はない
   const box = overlay(J.world ? modeSw + `<h2>世界フロント</h2>
     <p class="small">列島フロントの世界地図版。国ごとに1つの勢力で、兵力は国全体で1つ。攻撃に出す割合を決めて、敵の地域をタップするだけ。地域に都市・工場・港・防衛拠点を建てて国を育てます。全地域の8割を取れば勝ち。地図は左右がつながっています。</p>
-    <h4>モード</h4><div class="chips"><button data-vs="0" class="${!setup.vsFukai && !setup.mwar ? 'on' : ''}">⚔ 通常</button><button data-vs="1" class="${setup.vsFukai ? 'on' : ''}">🍄 VS腐海</button><button data-vs="2" class="${setup.mwar && !setup.vsFukai ? 'on' : ''}">🚀 ミサイル合戦（冷戦）</button></div>
-    <div class="small dim">${setup.mwar && !setup.vsFukai ? `全世界マップ（1962年の国境）。西側と東側の二大同盟（ほかの国は中立国）。同盟国どうしは戦えず、なるべく同じ相手を狙う。全面戦争（DEFCON 1）になるまで、西側と東側の国どうしは陸で戦えず条約も結べない。争う手段はミサイルと、中立国の取り合い（代理戦争）。ミサイルと基地は${Math.round(Fr.MW.cost * 100)}%の値段で、装填も速い。陣営どうしでミサイルを撃つと緊張がたまり、DEFCON が 5→1 と上がる（時間で下がる）。DEFCON 2 で戦略核が解禁、DEFCON 1 で全面戦争（戻らない）。戦略核を撃ち込まれた CPU は必ず撃ち返す。${Math.round(Fr.MW.T / 60)}分たった時点で影響力（地域の割合＋収入の割合）がいちばん大きい勢力の勝ち。` : setup.vsFukai ? `国どうしは戦わず（攻撃・ミサイルの撃ち合いなし）、人類で腐海と戦います。最初から、陸続きのまとまった地域（大陸の一部など。陸地の${Math.round(Fr.VS.sink.easy * 100)}〜${Math.round(Fr.VS.sink.veryhard * 100)}%、強さで変わる）が国ごとまるごと腐海に沈んだ状態で始まります（沈んだ国は最初からいません）。そのあと、腐海の海岸線から波が押し寄せます。腐海から取り返した土地がそのまま国の成長に。腐海を一掃すれば勝ち、自国が滅ぶか腐海が陸地の${Math.round(Fr.VS.lose * 100)}%を覆えば負け。🌿浄化ミサイル（腐海を弱めながら焼け野原に戻す）が使えます。` : 'ふつうの対戦。'}</div>
+    <h4>モード</h4><div class="chips"><button data-vs="0" class="${!setup.vsFukai && !setup.mwar && !setup.mu ? 'on' : ''}">⚔ 通常</button><button data-vs="1" class="${setup.vsFukai ? 'on' : ''}">🍄 VS腐海</button><button data-vs="2" class="${setup.mwar && !setup.vsFukai ? 'on' : ''}">🚀 ミサイル合戦（冷戦）</button><button data-vs="3" class="${setup.mu && !setup.vsFukai && !setup.mwar ? 'on' : ''}">🌊 VSムー大陸</button></div>
+    <div class="small dim">${setup.mu && !setup.vsFukai && !setup.mwar ? `全世界マップ。最初は、ふつうの世界の戦い。${Math.round((Fr.MU.T[setup.difficulty] || Fr.MU.T.normal) / 60)}分たつと、太平洋に超絶国力のムー大陸が突如浮上し、全世界に宣戦布告します（その${Fr.MU.warn}秒前に前兆）。浮上した瞬間、ムー以外のすべての国が「人類連合」の同盟になり（国どうしの戦いはやみ、ムーを大勢で攻める）、ムーとは条約を結べません。勝ち：王都ラ・ムーを取れば（ミサイルで焼いただけではだめ）、ムー大陸は海に沈みます。負け：自国が滅ぶか、ムーが世界の${Math.round(Fr.MU.lose * 100)}%を支配する。ムーの強さと浮上の早さは難しさで変わります。` : setup.mwar && !setup.vsFukai ? `全世界マップ（1962年の国境）。西側と東側の二大同盟（ほかの国は中立国）。同盟国どうしは戦えず、なるべく同じ相手を狙う。全面戦争（DEFCON 1）になるまで、西側と東側の国どうしは陸で戦えず条約も結べない。争う手段はミサイルと、中立国の取り合い（代理戦争）。ミサイルと基地は${Math.round(Fr.MW.cost * 100)}%の値段で、装填も速い。陣営どうしでミサイルを撃つと緊張がたまり、DEFCON が 5→1 と上がる（時間で下がる）。DEFCON 2 で戦略核が解禁、DEFCON 1 で全面戦争（戻らない）。戦略核を撃ち込まれた CPU は必ず撃ち返す。${Math.round(Fr.MW.T / 60)}分たった時点で影響力（地域の割合＋収入の割合）がいちばん大きい勢力の勝ち。` : setup.vsFukai ? `国どうしは戦わず（攻撃・ミサイルの撃ち合いなし）、人類で腐海と戦います。最初から、陸続きのまとまった地域（大陸の一部など。陸地の${Math.round(Fr.VS.sink.easy * 100)}〜${Math.round(Fr.VS.sink.veryhard * 100)}%、強さで変わる）が国ごとまるごと腐海に沈んだ状態で始まります（沈んだ国は最初からいません）。そのあと、腐海の海岸線から波が押し寄せます。腐海から取り返した土地がそのまま国の成長に。腐海を一掃すれば勝ち、自国が滅ぶか腐海が陸地の${Math.round(Fr.VS.lose * 100)}%を覆えば負け。🌿浄化ミサイル（腐海を弱めながら焼け野原に戻す）が使えます。` : 'ふつうの対戦。'}</div>
     <h4>マップ</h4><div class="chips">${J.maps.map(m => `<button data-mp="${m[0]}" class="${setup.map === m[0] ? 'on' : ''}">${esc(m[1])}<br><small>${Fr.factionDefs(J, { map: m[0] }).length}か国${m[0] === 'world' ? '（重い）' : ''}</small></button>`).join('')}</div>
-    ${wsc && !setup.vsFukai && !setup.mwar ? (() => {   // 開始の配置：各国・大陸ごと、全世界マップでは陣営シナリオも（v2.21）
+    ${wsc && !setup.vsFukai && !setup.mwar && !setup.mu ? (() => {   // 開始の配置：各国・大陸ごと、全世界マップでは陣営シナリオも（v2.21）
       const wsOK = setup.map === 'world', cur = setup.scenario === 'continents' || (wsOK && Fr.WORLD_SC[setup.scenario]) ? setup.scenario : '';
       const WS = cur && cur !== 'continents' ? Fr.WORLD_SC[cur] : null;
       return `<h4>開始の配置</h4><div class="chips"><button data-sc="" class="${!cur ? 'on' : ''}">各国（通常）</button><button data-sc="continents" class="${cur === 'continents' ? 'on' : ''}">🌐 大陸ごと（${wm[2].length}勢力）</button>${wsOK ? Object.entries(Fr.WORLD_SC).filter(([k, v]) => !v.hidden).map(([k, v]) => `<button data-sc="${k}" class="${cur === k ? 'on' : ''}">${esc(v.name)}</button>`).join('') : ''}</div>
     ${WS && !WS.hist ? `<div class="chips" style="margin-top:5px"><button data-wsh="0" class="${!setup.wsHist ? 'on' : ''}">⚖ バランス<br><small>弱い陣営に国力補正</small></button><button data-wsh="1" class="${setup.wsHist ? 'on' : ''}">📜 史実<br><small>補正なし・国の力そのまま</small></button></div>` : ''}
     <div class="small dim">${cur === 'continents' ? '大陸ごとに1つの勢力（' + wm[2].map(c => Fr.CONT_JA[c]).join('・') + '）。ロシアなど大陸をまたぐ国は地域ごとに分かれます。全地域の8割を取れば勝ち（最初から大きい勢力は、最初の地域＋全体の2割まで）。' : WS ? esc(WS.text) + `。陣営：${WS.groups.map(g => esc(g[0]) + (!WS.hist && !setup.wsHist && g[3] && g[3] !== 1 ? `（国力×${g[3]}）` : '')).join('・')}。${WS.hist ? '同盟国どうしは戦わず、なるべく同じ相手を攻めます。国力補正はなし（史実：陣営の大きさの差がそのまま出ます）。勝利条件は同盟ぜんたいで数えます（同盟の地域の合計が全地域の8割、または最初の地域＋全体の2割）。' : (setup.wsHist ? '史実：国力補正なし。陣営の大きさの差がそのまま出ます。' : 'バランス：弱い陣営に国力補正をかけて、勝ち目をそろえています。') + '勝利条件はふつうと同じ（全地域の8割。最初から大きい陣営は、最初の地域＋全体の2割まで）。'}` : '国ごとに1つの勢力。'}${wsOK ? '' : '（陣営のシナリオは全世界マップだけ）'}</div>`; })() : ''}
+    ${setup.map === 'world' && !setup.scenario && !setup.vsFukai && !setup.mwar && !setup.mu ? `<h4>範囲（追加する地域）</h4><div class="chips"><button data-o="muExt" class="${setup.muExt ? 'on' : ''}" ${muUnlocked() ? '' : 'disabled'}>🌊 ムー大陸を加える${muUnlocked() ? '' : '（🔒 VSムー大陸をクリアで解放）'}</button></div><div class="small dim">${muUnlocked() ? '太平洋にムー大陸（232地域・1勢力）が最初からある世界。ふつうの勢力として行動します。勝ったあとの延長戦でも加えられます。' : 'VSムー大陸モードでムーを沈めると解放されます。'}</div>` : ''}
     <div class="small dim">${esc(J.source || '')}</div>` + rest() : modeSw + `<h2>列島フロント</h2>
     <p class="small">日本列島戦記の地図と経済で遊ぶ、リアルタイムの陣取り。兵力は国全体で1つ。攻撃に出す割合を決めて、敵の地域をタップするだけ。地域に都市・工場・港・防衛拠点を建てて国を育てます。全地域の8割を取れば勝ち。</p>
     <h4>マップ</h4><div class="chips">
@@ -112,7 +114,7 @@ ${rest()}`,
   box.querySelectorAll('[data-mp]').forEach(b => b.onclick = () => { setup.map = b.dataset.mp; showSetup(); });
   box.querySelectorAll('[data-sc]').forEach(b => b.onclick = () => { setup.scenario = b.dataset.sc; showSetup(); });
   box.querySelectorAll('[data-o]').forEach(b => b.onclick = () => { setup[b.dataset.o] = !setup[b.dataset.o]; showSetup(); });
-  box.querySelectorAll('[data-vs]').forEach(b => b.onclick = () => { const v = b.dataset.vs, was = setup.mwar; setup.vsFukai = v === '1'; setup.mwar = v === '2'; if (setup.mwar && !was) { setup.map = 'world'; setup.fukai = false; } showSetup(); });   // ミサイル合戦は全世界マップ・腐海なしから
+  box.querySelectorAll('[data-vs]').forEach(b => b.onclick = () => { const v = b.dataset.vs, was = setup.mwar, wasMu = setup.mu; setup.vsFukai = v === '1'; setup.mwar = v === '2'; setup.mu = v === '3'; if (setup.mwar && !was) { setup.map = 'world'; setup.fukai = false; } if (setup.mu && !wasMu) setup.map = 'world'; showSetup(); });   // ミサイル合戦は全世界マップ・腐海なしから
   box.querySelectorAll('[data-wsh]').forEach(b => b.onclick = () => { setup.wsHist = b.dataset.wsh === '1'; showSetup(); });
   box.querySelectorAll('[data-fuk]').forEach(b => b.onclick = () => { setup.fukai = b.dataset.fuk === '1'; showSetup(); });
   box.querySelectorAll('[data-np]').forEach(b => b.onclick = () => { setup.noPact = b.dataset.np === '1'; showSetup(); });
@@ -149,7 +151,7 @@ function showOver(again) {
   if (!again) st.lastTrophy = giveTrophy();
   overlay(`<h2>${st.over.win ? (st.spectator ? '決着' : '🎉 勝利') : st.over.resign ? '🏳 投了' : '敗北'}</h2><p>${esc(st.over.text)}（${mmss(st.over.t)}）</p>${st.lastTrophy ? `<p><b>${esc(st.lastTrophy)}</b></p>` : ''}${warLine()}
     ${f ? `<p class="small">最大版図：${f.peak}地域・倒した勢力：${(st.elim || []).filter(e => e.by === st.player).length}</p>
-    <p>戦歴ポイント：<b>+${add}</b>（このゲーム ${st.awarded}pt・累計 ${meta.points}pt）<br><span class="small">倍率：難しさ×${Fr.DIFF_PTS[st.diff] || 1}・マップ×${Fr.mapMul(st)}・勢力×${Fr.factionMul(st, st.player)}</span><br><span class="small dim">ポイントは新しいゲームの画面で、強化項目の上限レベルを上げるのに使えます。</span></p>` : ''}`, (st.over.win && Fr.canExtend(st) ? [{ label: '⏩ 延長戦（' + extNames() + 'を追加）', primary: true, fn: startExtension }] : []).concat([{ label: '新しいゲーム', primary: !(st.over.win && Fr.canExtend(st)), fn: showSetup }, { label: '盤面を見る' }]).concat(st.rep && st.rep.ev.length ? [{ label: '🎞 リプレイ', fn: () => startReplay(true) }] : []));
+    <p>戦歴ポイント：<b>+${add}</b>（このゲーム ${st.awarded}pt・累計 ${meta.points}pt）<br><span class="small">倍率：難しさ×${Fr.DIFF_PTS[st.diff] || 1}・マップ×${Fr.mapMul(st)}・勢力×${Fr.factionMul(st, st.player)}</span><br><span class="small dim">ポイントは新しいゲームの画面で、強化項目の上限レベルを上げるのに使えます。</span></p>` : ''}`, (st.over.win && Fr.canExtend(st) && (!J.world || muUnlocked()) ? [{ label: '⏩ 延長戦（' + extNames() + 'を追加）', primary: true, fn: startExtension }] : []).concat([{ label: '新しいゲーム', primary: !(st.over.win && Fr.canExtend(st) && (!J.world || muUnlocked())), fn: showSetup }, { label: '盤面を見る' }]).concat(st.rep && st.rep.ev.length ? [{ label: '🎞 リプレイ', fn: () => startReplay(true) }] : []));
 }
 // リプレイ：記録した持ち主の変化を、8〜20秒に縮めて早送りで流す（地図をタップすると終了）
 let replay = null, autoT = 0;
@@ -196,7 +198,7 @@ function stopReplay() {
   replay = null; st.ver++; $('#rp').style.display = 'none';
   if (st.over && reopen) showOver(true);
 }
-function extNames() { const o = st.opts || {}; return [!o.sakhalin && '樺太・千島', !o.korea && '朝鮮半島', !o.china && '極東ロシア・中国・台湾'].filter(Boolean).join('・'); }
+function extNames() { if (J.world) return 'ムー大陸'; const o = st.opts || {}; return [!o.sakhalin && '樺太・千島', !o.korea && '朝鮮半島', !o.china && '極東ロシア・中国・台湾'].filter(Boolean).join('・'); }
 function startExtension() {
   const r = Fr.extendGame(st); if (!r) return; st.extPending = true;
   sel = null; paused = true; overShown = false; atkKey = ''; selKey = '';
@@ -206,7 +208,7 @@ function startExtension() {
 function showHistory() {
   const tl = Object.entries(meta.trophies).sort((a, b) => b[1] - a[1]);
   const hb = overlay(`<div class="btns" style="margin-bottom:6px"><button id="mExp">📤 引き継ぎコードを書き出す</button><button id="mImp">📥 コードから読み込む</button></div><div id="mIO"></div><h2>戦歴</h2><p>戦歴ポイント：<b>${meta.points}pt</b>　トロフィー：${tl.length}個（🏆${tl.filter(t => t[1] === 3).length}・🥇${tl.filter(t => t[1] === 2).length}・🥈${tl.filter(t => t[1] === 1).length}・🥉${tl.filter(t => t[1] === 0).length}）　強化の上限：${Object.keys(Fr.PERKS).map(k => `${Fr.PERKS[k].name}Lv${perkMaxOf(k)}`).join('・')}</p>
-    ${meta.history.length ? `<div class="small">${meta.history.slice(0, 15).map(h => `<div style="border-top:1px solid #2a3448;padding:4px 0">${esc(h.date)} <b>${esc(h.faction)}</b>（${esc(h.diff || '')}）${esc(h.result)}・${esc(h.time)}・最大${h.peak}地域・<b>${h.points}pt</b>${h.items && h.items.length ? `<br><span class="dim">持ち込み：${esc(h.items.join('・'))}</span>` : ''}</div>`).join('')}</div>` : '<p class="small dim">まだ記録がありません。</p>'}`, [{ label: '閉じる', primary: true }]);
+    ${meta.history.length ? `<div class="small">${meta.history.slice(0, 15).map(h => `<div style="border-top:1px solid #2a3448;padding:4px 0">${esc(h.date)} <b>${esc(h.faction)}</b>（${esc(h.diff || '')}）${h.where ? `<span class="dim">［${esc(h.where)}］</span>` : ''}${esc(h.result)}・${esc(h.time)}・最大${h.peak}地域・<b>${h.points}pt</b>${h.items && h.items.length ? `<br><span class="dim">持ち込み：${esc(h.items.join('・'))}</span>` : ''}</div>`).join('')}</div>` : '<p class="small dim">まだ記録がありません。</p>'}`, [{ label: '閉じる', primary: true }]);
   bindCodeIO(hb, showHistory);
 }
 // 引き継ぎコード：戦歴ポイント・引き継ぎレベル・トロフィー・戦歴をまとめた文字列。別のファイルや端末（ホーム画面版など）に移すとき用

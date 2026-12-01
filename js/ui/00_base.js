@@ -27,13 +27,29 @@ const savePColor = () => { try { if (setup.playerColor) localStorage.setItem(PCO
 const savePerkSel = () => { try { localStorage.setItem(PERKSEL_KEY, JSON.stringify(setup.perks)); } catch (e) {} };
 // トロフィー：勝った勢力ごとに、いちばん難しい難しさを記録（🥉やさしい・🥈ふつう・🥇むずかしい・🏆超難、延長戦も勝てば⭐）
 const DIFF_ORDER = ['easy', 'normal', 'hard', 'veryhard'], TROPHY = ['🥉', '🥈', '🥇', '🏆'];
-const scOn = o => !!o.scenario && !(J.world && (o.vsFukai || o.mwar)) && (J.world ? (o.scenario === 'continents' ? ((o.map || 'world') !== 'eurasia' && (J.maps.find(m => m[0] === (o.map || 'world')) || [0, 0, []])[2].length >= 2) : !!Fr.WORLD_SC[o.scenario] && (o.map || 'world') === 'world') : (o.map || 'all') === 'all');   // v2.21：世界地図のシナリオは全世界マップだけ   // シナリオが効いているか
-const scTag = o => (J.world && o.vsFukai ? ':VS腐海' : J.world && o.mwar ? ':ミサイル合戦:同盟' : '') + (scOn(o) ? ':' + o.scenario + (J.world && o.wsHist && Fr.WORLD_SC[o.scenario] && !Fr.WORLD_SC[o.scenario].hist ? ':史実' : '') + (J.world && Fr.WORLD_SC[o.scenario] && Fr.WORLD_SC[o.scenario].hist ? ':同盟' : '') : '');   // v2.29：冷戦・第二次世界大戦・ミサイル合戦は同盟方式（国ごとの勢力）なので、以前の記録と分ける   // シナリオの記録の区別（世界のシナリオは、バランスと史実を別に記録）
+const scOn = o => !!o.scenario && !(J.world && (o.vsFukai || o.mwar || o.mu)) && (J.world ? (o.scenario === 'continents' ? ((o.map || 'world') !== 'eurasia' && (J.maps.find(m => m[0] === (o.map || 'world')) || [0, 0, []])[2].length >= 2) : !!Fr.WORLD_SC[o.scenario] && (o.map || 'world') === 'world') : (o.map || 'all') === 'all');   // v2.21：世界地図のシナリオは全世界マップだけ   // シナリオが効いているか
+const scTag = o => (J.world && o.muExt ? ':ムー拡張' : '') + (J.world && o.vsFukai ? ':VS腐海' : J.world && o.mu ? ':VSムー' : J.world && o.mwar ? ':ミサイル合戦:同盟' : '') + (scOn(o) ? ':' + o.scenario + (J.world && o.wsHist && Fr.WORLD_SC[o.scenario] && !Fr.WORLD_SC[o.scenario].hist ? ':史実' : '') + (J.world && Fr.WORLD_SC[o.scenario] && Fr.WORLD_SC[o.scenario].hist ? ':同盟' : '') : '');   // v2.29：冷戦・第二次世界大戦・ミサイル合戦は同盟方式（国ごとの勢力）なので、以前の記録と分ける   // シナリオの記録の区別（世界のシナリオは、バランスと史実を別に記録）
 const trophyKey = (o, key) => (o.map || 'all') + scTag(o) + '|' + key;
 function trophyOf(o, key) { const r = meta.trophies[trophyKey(o, key)]; return r == null ? '' : TROPHY[r]; }
 // 延長戦のクリアはマップ（シナリオ）ごとに1つの★。色はクリアした難しさ（銅・銀・金・超難は水色）
 const STAR_COLOR = ['#cd7f32', '#d8dde6', '#ffd23f', '#6fe3ff'];
-const extKey = o => (o.map || 'all') + scTag(o);
+// 戦歴に載せる「どのマップ・モードか」（v2.30）：例「全世界・第二次世界大戦」「全国＋朝鮮＋中国」「VS腐海・アフリカ」
+function whereOf(o, ext) {
+  const parts = [];
+  if (J.world) {
+    const m = J.maps.find(x => x[0] === (o.map || 'world')) || J.maps[0]; parts.push(String(m[1]).replace(/^\S+\s/, ''));
+    if (o.vsFukai) parts.push('VS腐海'); else if (o.mu) parts.push('VSムー大陸'); else if (o.mwar) parts.push('ミサイル合戦（冷戦）');
+    else if (o.scenario === 'continents') parts.push('大陸ごと'); else if (o.muExt) parts.push('ムー大陸入り'); else if (o.scenario && Fr.WORLD_SC[o.scenario]) parts.push(Fr.WORLD_SC[o.scenario].name + (!Fr.WORLD_SC[o.scenario].hist && o.wsHist ? '（史実）' : ''));
+  } else {
+    parts.push(o.map === 'kanto' ? '関東' : o.map === 'region' ? '地方区分' : '全国');
+    if (o.scenario && (o.map || 'all') === 'all' && Fr.SCENARIOS[o.scenario]) parts.push(Fr.SCENARIOS[o.scenario].name);
+    else { const a = [o.sakhalin ? '樺太' : '', o.korea ? '朝鮮' : '', o.china ? '中国' : ''].filter(Boolean); if (a.length) parts[0] += '＋' + a.join('＋'); }
+  }
+  if (ext) parts.push('延長戦');
+  return parts.join('・');
+}
+const extKey = o => (o.map || 'all') + scTag({ ...o, muExt: false });
+const muUnlocked = () => Object.keys(meta.trophies).some(k => k.includes(':VSムー|'));   // v2.31：VSムー大陸を（どの難しさでも）クリアしたら、拡張マップ「ムー大陸入り」が解放される
 // 古い記録（勢力ごとの⭐）をマップごとの★へまとめる
 for (const [k, r] of Object.entries(meta.trophiesExt || {})) { const mk = k.split('|')[0]; if (meta.extStars[mk] == null || meta.extStars[mk] < r) meta.extStars[mk] = r; }
 function extStar(mk) { const r = meta.extStars[mk]; return r == null ? '' : `<span style="color:${STAR_COLOR[r]}" title="延長戦を${Fr.DIFF[DIFF_ORDER[r]].name}でクリア">★</span>`; }
@@ -69,7 +85,7 @@ function awardPoints() {
   const total = Fr.score(st), add = Math.max(0, total - (st.awarded || 0));
   st.awarded = total; meta.points += add;
   const f = me(), entry = { id: st.gid || (st.gid = Date.now()), date: new Date().toLocaleDateString('ja-JP'), faction: f.short, peak: Math.max(f.peak, Fr.regionsOf(st, f.id).length),
-    result: st.over ? (st.over.win ? '勝利' : '滅亡') : '途中で終了', time: mmss(st.t), points: total, items: Object.entries(st.perks || {}).map(([k, v]) => `${Fr.PERKS[k].name}Lv${v}`), diff: (Fr.DIFF[st.diff] || Fr.DIFF.normal).name };
+    result: st.over ? (st.over.win ? '勝利' : '滅亡') : '途中で終了', time: mmss(st.t), points: total, items: Object.entries(st.perks || {}).map(([k, v]) => `${Fr.PERKS[k].name}Lv${v}`), diff: (Fr.DIFF[st.diff] || Fr.DIFF.normal).name, where: whereOf(st.opts || {}, !!st.extended) };
   const i = meta.history.findIndex(h => h.id === entry.id); if (i >= 0) meta.history[i] = entry; else meta.history.unshift(entry);
   if (meta.history.length > 50) meta.history.length = 50;
   saveMeta(); return add;

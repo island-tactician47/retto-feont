@@ -83,7 +83,8 @@ function aiAttack(st, f, mine, mx, D, B) {
   if (B.n <= 0 || st.vs) return;   // VS腐海：国どうしは戦わない
   const fa = st.factions[f], M = map(st.J);
   const sg = standing(st), war = sg.war === f, late = sg.late;
-  const thr = { '攻め': 0.45, '慎重': 0.6, '守り': 0.7 }[fa.persona] / D.aggr * (war ? 0.6 : 1);
+  const muB = st.mu && fa.key === 'mu';   // VSムー大陸：ムーは本拠を空にしないよう、予備の兵を残して攻める
+  const thr = muB ? 0.6 : { '攻め': 0.45, '慎重': 0.6, '守り': 0.7 }[fa.persona] / D.aggr * (war ? 0.6 : 1);
   const myAtk = st.attacks.filter(a => a.att === f && a.def !== FUKAI);   // 腐海戦は数に入れない（v2.19）
   if (fa.troops < mx * thr || myAtk.length >= (war ? 4 : late ? 3 : 2)) return;
   if (fa.focus != null && (!st.factions[fa.focus] || !st.factions[fa.focus].alive || st.t - (fa.focusT || 0) > 240)) fa.focus = null;   // 集中する相手：倒すか、4分たったら選び直す
@@ -111,7 +112,7 @@ function aiAttack(st, f, mine, mx, D, B) {
   const T = trp(tgt), ex = myAtk.find(a => a.def === tgt);
   if (fa.troops < T * (isLead(st, tgt) ? 0.3 : 0.7) && !busyOf(tgt)) return;
   if (ex && ex.troops > T * (late || war ? 1.2 : 0.6) + 300) return;   // 終盤は、押し返されても兵を足して攻め続ける
-  const send = war ? fa.troops * 0.65 : fa.troops * ({ '攻め': 0.5, '慎重': 0.38, '守り': 0.3 }[fa.persona] * D.aggr) * (late ? 1.15 : 1);
+  const send = muB ? fa.troops * 0.3 : war ? fa.troops * 0.65 : fa.troops * ({ '攻め': 0.5, '慎重': 0.38, '守り': 0.3 }[fa.persona] * D.aggr) * (late ? 1.15 : 1);
   // 首都を直接目標にすると（県庁は守り×1.6）かえって決着が遅れたので、攻め口はふつうどおり守りの薄い所から（首都に手が届く相手を選びやすくするだけ）
   const a = attackFaction(st, f, tgt, Math.min(war ? 0.85 : 0.8, send / fa.troops), null);
   if (a) { B.n--; if ((late || war) && fa.focus !== tgt) { fa.focus = tgt; fa.focusT = st.t; } }

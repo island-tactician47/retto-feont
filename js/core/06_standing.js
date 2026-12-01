@@ -25,6 +25,7 @@ function standing(st) {
     if (c1 >= need * wa && c1 >= c2 * 1.3) war = top;
     else if (prev === top && c1 >= need * (wa - 0.1) && c1 >= c2 * 1.15) war = top;   // いったん入ったら、少し下回っても続ける
   }
+  if (st.mu && st.muRose != null && st.factions[st.muId].alive) war = st.muId;   // VSムー大陸：浮上後のムーは常に総力戦（攻撃の数・前線・行動が増える）
   if (war !== prev) {
     if (war >= 0) { const F = st.factions[war]; addLog(st, `⚔ ${F.short}が総力戦に入った（覇権を目指して全力で攻めてくる）`, war); news(st, `⚔ ${F.short}が総力戦に入った！ 兵の大半を攻撃に回し、ミサイルも集中してくる`, st.factions.filter(x => x.alive && x.id !== war).map(x => x.id), 'warn'); }
     else if (prev >= 0 && st.factions[prev] && st.factions[prev].alive) addLog(st, `${st.factions[prev].short}の総力戦が止まった`, prev);
@@ -34,6 +35,7 @@ function standing(st) {
   return st._sg;
 }
 function leaderOf(st) {
+  if (st.mu) return -1;   // VSムー大陸：一位の概念は使わない（浮上後は全員が人類連合になるので、人類が一位になってしまう）
   if (st._ldT === Math.floor(st.t)) return st._ld;
   let L = -1;
   const sg = standing(st);

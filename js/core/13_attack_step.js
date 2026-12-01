@@ -33,6 +33,7 @@ function nextTarget(st, a, last, excl) {
 function capture(st, rid, f) {
   const r = st.regions[rid], old = r.owner, F = st.factions;
   if (st.cnt) { if (old >= 0) st.cnt[old]--; st.cnt[f]++; }
+  if (st.mu && st.muId != null && old === st.muId && f >= 0) st.muLast = f;   // ムー大陸：最後にムーの地域を取った国（沈めた国）
   r.owner = f; r.build = null; r.exo = false; st.ver = (st.ver || 0) + 1;   // exo：最初から本土と陸続きでない飛び地（v2.25）。取られたら外れる
   if (f === -1 && st.attacks) burntPrio(st, rid);   // v2.20：攻めていた地域が焼け野原になったら、攻撃軍が優先して取りにいく
   if (st.rep) st.rep.ev.push(Math.round(st.t * 10) / 10, rid, f);
