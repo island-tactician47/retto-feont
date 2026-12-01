@@ -368,7 +368,9 @@ function drawOver(d) {
   // os（v2.19）：0 優勢（今まで通り）・1 接戦（右上に黄色の「!」）・2 劣勢（輪が破線・赤い「×」・矢印の流れも遅く）・3 止まっている（「⏸」と薄く）
   const front = (from, rid, prog, col, mineAtk, needFrom, os = 0) => {
     if (needFrom && from == null) return;
-    const K = uk(), lw = Math.max(0.6, Math.min(1, K)), AR = (mineAtk ? 12 : 8) * K;
+    // 関東（市区町村の地域）は1地域が小さいので、輪が地域の画面上の大きさ（面積から出した半径）を超えないよう縮める。ほかのマップは今まで通り
+    const pv = J.provs[rid], rpx = pv.fine ? Math.sqrt(Math.max(1, pv.area) / Math.PI) / (J.kmPerPx || 1.13) * view.sc : Infinity;
+    const K = Math.min(uk(), pv.fine ? Math.max(0.28, rpx * 0.85 / 12) : Infinity), lw = Math.max(pv.fine ? 0.35 : 0.6, Math.min(1, K)), AR = (mineAtk ? 12 : 8) * K;
     ctx.globalAlpha = mineAtk ? 1 : 0.55;
     const q = W2S(nearX(J.provs[from ?? rid].x, J.provs[rid].x), J.provs[rid].y);
     if (from != null) {
