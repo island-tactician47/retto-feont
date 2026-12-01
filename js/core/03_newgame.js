@@ -153,7 +153,8 @@ const infHas = (x, id) => x.ids ? x.ids.includes(id) : x.f.id === id;   // 影�
 //   ムー（data/data-mu.js・1国）とアトランティス（data/data-atl.js・十王＝10国）。二正面は両方が同時に浮上し、同じ陣営（古代帝国連合）になる。
 //   浮上した瞬間、古代帝国以外の国はすべて「人類連合」の同盟になる（国どうしの戦いはやみ、なるべく同じ相手を大勢で攻める。同盟の仕組みを使う）。
 //   勝ち：各大陸の王都（ラ・ムー／ポセイドニア）を取ると（ミサイルで焼いただけではだめ）その大陸は海に沈む。すべて沈めれば人類の勝ち。負け：自国が滅ぶか、古代帝国が世界の MU.lose を支配する。古代帝国とは条約を結べない
-const MU = { T: { easy: 720, normal: 600, hard: 480, veryhard: 420 }, warn: 60, mul: { easy: 12, normal: 22, hard: 34, veryhard: 50 }, def: { easy: 2, normal: 3, hard: 4, veryhard: 5 }, lose: 0.35, gold: 4000 };   // mul：国力（兵力の上限と収入）の補正、def：攻める側の損の倍率（守りの固さ）。全地域に防衛拠点も
+const MU = { T: { easy: 0, normal: 0, hard: 0, veryhard: 0 }, warn: 60,   // T：浮上までの秒数。v2.35：待たずに、始まってすぐ浮上する（0。前は難しさごとに420〜720秒。0より大きければ、その warn 秒前に前兆が出る）
+   mul: { easy: 12, normal: 22, hard: 34, veryhard: 50 }, def: { easy: 2, normal: 3, hard: 4, veryhard: 5 }, lose: 0.35, gold: 4000 };   // mul：国力（兵力の上限と収入）の補正、def：攻める側の損の倍率（守りの固さ）。全地域に防衛拠点も
 const ATL = { mul: { easy: 6, normal: 11, hard: 17, veryhard: 25 }, def: { easy: 2, normal: 3, hard: 4, veryhard: 5 }, gold: 4000 };   // アトランティス（十王それぞれに適用。ムーの約0.5倍：十王が同時に動くぶん、観戦の対戦でムーと同じくらいの伸びになるよう調整）。浮上の時刻 MU.T と、負けの割合 MU.lose は共通
 const ANC = { mu: { name: 'ムー大陸', blocName: 'ムー帝国', blocShort: 'ムー', capName: '王都ラ・ムー', sea: '太平洋', color: '#b44dff', A: MU }, atl: { name: 'アトランティス', blocName: 'アトランティス十王連合', blocShort: 'アトランティス', capName: '王都ポセイドニア', sea: '大西洋', color: '#2ec4b6', A: ATL } };
 function ancD(J, k) {   // 古代帝国の地図データ。kings：その大陸の国（ムーは1国、アトランティスは十王）
@@ -167,10 +168,10 @@ const muShield = (st, rid) => !!st.J.provs[rid].fort || st.mu && st.pows.some(pw
 function stepMu(st) {
   const J = st.J, T = MU.T[st.diff] ?? MU.T.normal;
   if (st.ancRose != null) {   // 王都を「取られた」ときだけ沈む（ミサイルで焼け野原になっただけでは沈まない。焼けたら、人類が取りにいく）
-    for (const pw of st.pows) { if (pw.sunk != null) continue; const o = st.regions[pw.cap].owner; if (o >= 0 && !pw.ids.includes(o)) ancSink(st, pw); }   // 最後の領土が王都だったときは、取った瞬間に国が滅びる（alive=false）。それでも沈める
+    for (const pw of st.pows) { if (pw.sunk != null) continue; const o = st.regions[pw.cap].owner; if (o >= 0 && !pw.ids.includes(o)) ancSink(st, pw); else if (o === FUKAI) ancSink(st, pw, true); }   // 最後の領土が王都だったときは、取った瞬間に国が滅びる（alive=false）。それでも沈める。王都が腐海に飲まれたときも沈める（人類の勝ち。結界はミサイルだけに効き、腐海の進軍・大海嘯は防げないため）
     return;
   }
-  if (!st.ancWarned && st.t >= T - MU.warn) { st.ancWarned = true; const m = '🌊 ' + st.pows.map(pw => ANC[pw.k].sea).join('と') + 'の海底に異変…大きな何かが浮かび上がろうとしている（あと' + MU.warn + '秒）'; addLog(st, m, -1); news(st, m, st.factions.map(f => f.id), 'warn'); }
+  if (T > 0 && !st.ancWarned && st.t >= T - MU.warn) { st.ancWarned = true; const m = '🌊 ' + st.pows.map(pw => ANC[pw.k].sea).join('と') + 'の海底に異変…大きな何かが浮かび上がろうとしている（あと' + MU.warn + '秒）'; addLog(st, m, -1); news(st, m, st.factions.map(f => f.id), 'warn'); }
   if (st.t >= T) ancRise(st);
 }
 function ancRise(st) {
@@ -196,13 +197,13 @@ function ancRise(st) {
   const m = st.pows.length > 1 ? `🌊 ${nm}が同時に浮上した！ 古代帝国が全世界に宣戦布告。各国は同盟して「人類連合」となり、二正面で立ち向かう（${caps}を落とせば、その大陸は海に沈む）` : `🌊 ${nm}が浮上した！ ${ANC[st.pows[0].k].blocName}が全世界に宣戦布告。各国は同盟して「人類連合」となり、立ち向かう（${caps}を落とせば、${nm}は海に沈む）`;
   addLog(st, m, -1); news(st, m, F.map(x => x.id), 'bad'); st.ver = (st.ver || 0) + 1;
 }
-function ancSink(st, pw) {   // 王都が落ちた：その大陸は海に沈む（残りの地域も消える）
+function ancSink(st, pw, byFk) {   // 王都が落ちた（byFk：腐海に飲まれた）：その大陸は海に沈む（残りの地域も消える）
   const F = st.factions, ids = new Set(pw.ids);
   for (const a of st.attacks.slice()) if (ids.has(a.def) || ids.has(a.att)) { if (!ids.has(a.att)) F[a.att].troops += a.troops; st.attacks.splice(st.attacks.indexOf(a), 1); }
   for (const r of st.regions) if (ids.has(r.owner)) { r.owner = -2; r.city = r.factory = r.port = r.post = r.silo = r.sam = 0; r.build = null; r.claim = null; if (st.rep) st.rep.ev.push(Math.round(st.t * 10) / 10, r.id, -2); }
   for (const id of pw.ids) { const f = F[id]; if (f.alive) (st.elim = st.elim || []).push({ f: id, by: st.ancLast ?? -1, t: st.t }); f.alive = false; f.troops = 0; }
   pw.sunk = st.t;
-  const m = `🌊 ${ANC[pw.k].capName}が陥落し、${ANC[pw.k].name}は海に沈んだ！`; addLog(st, m, -1); news(st, m, F.map(x => x.id), 'good'); st.ver = (st.ver || 0) + 1;
+  const m = byFk ? `🍄🌊 ${ANC[pw.k].capName}が腐海に飲まれ、${ANC[pw.k].name}は海に沈んだ！` : `🌊 ${ANC[pw.k].capName}が陥落し、${ANC[pw.k].name}は海に沈んだ！`; addLog(st, m, -1); news(st, m, F.map(x => x.id), 'good'); st.ver = (st.ver || 0) + 1;
 }
 const DEFCON_TXT = { 5: '平時', 4: '警戒', 3: '緊迫', 2: '核の危機', 1: '全面戦争' };
 function stepMW(st, dt) {
@@ -234,7 +235,12 @@ function factionMul(st, f) {
   }
   if (st.J.world) {   // 世界（通常・第二次世界大戦・冷戦・ミサイル合戦）：そのマップでいちばん強い勢力（開始時の戦力 mx0＝perk を掛ける前）を ×0.5 として、戦力の比（強い順）の0.4乗で上がる（0.5〜100）。1未満は0.01刻み・10未満は0.1刻み・10以上は整数
     const fa = st.factions[f], top = Math.max(1, ...st.factions.filter(x => x.prefs).map(x => x.mx0 || 0));
-    const v = Math.max(0.5, Math.min(100, 0.5 * Math.pow(top / Math.max(1, fa.mx0 || top), 0.4)));
+    let v = 0.5 * Math.pow(top / Math.max(1, fa.mx0 || top), 0.4);
+    if (st.histK && st.blocs && fa.al >= 0) {   // 第二次世界大戦・冷戦・ミサイル合戦：陣営の不利。陣営ごとの開始時の戦力の合計が、いちばん強い陣営より小さいほど高い（その比の0.5乗。連合・西側は1）
+      const sum = st.blocs.map(() => 0); for (const x of st.factions) if (x.al >= 0) sum[x.al] += x.mx0 || 0;
+      v *= Math.sqrt(Math.max(...sum) / Math.max(1, sum[fa.al]));
+    }
+    v = Math.max(0.5, Math.min(100, v));
     return v < 1 ? Math.round(v * 100) / 100 : v < 10 ? Math.round(v * 10) / 10 : Math.round(v);
   }
   const fa = st.factions[f], key = (st.opts && st.opts.map === 'kanto' ? 'k:' : st.opts && st.opts.map === 'region' ? 'r:' : '') + fa.key;
@@ -249,7 +255,8 @@ function score(st) {
   const fa = st.factions[st.player];
   const peak = Math.max(fa.peak || 0, regionsOf(st, st.player).length);
   const gain = Math.max(0, peak - (fa.start ?? 0));   // 最初から持っていた地域は数えない（すぐ投了してもポイントが出ないように）
-  let pts = (gain * 2 + (st.elim || []).filter(e => e.by === st.player).length * 5 + ((st.over && st.over.win) || st.won ? 150 : 0)) * (DIFF_PTS[st.diff] || 1);
+  let pts = (gain * 2 + (st.elim || []).filter(e => e.by === st.player).length * 5) * (DIFF_PTS[st.diff] || 1);   // v2.35：勝利ボーナス（150）はなくした
+  if (!((st.over && st.over.win) || st.won)) pts *= 0.5;   // 勝利以外で終わった（投了・途中でやめた・敗北）ときは半分（延長戦で続けているときは勝利済み）
   const used = Object.values(st.perks || {}).reduce((a, v) => a + v, 0);
   pts *= Math.max(1, 1.5 / (1 + used * 0.01));          // 強化を使わないほど上乗せ（全部Lv0で×1.5、下限×1.0）
   pts *= mapMul(st) * factionMul(st, st.player);

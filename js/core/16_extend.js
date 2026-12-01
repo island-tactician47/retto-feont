@@ -103,7 +103,7 @@ function victoryProgress(st, fid) {
     return { pct: Math.min(1, st.t / MW.T), text: `DEFCON ${st.defcon}（${DEFCON_TXT[st.defcon]}）・残り${Math.floor(left / 60)}分・影響力${i >= 0 ? `${i + 1}位 ${Math.round(inf[i].v * 50)}%` : '—'}（首位 ${inf[0].f.short} ${Math.round(inf[0].v * 50)}%）` }; }
   if (st.mu) {
     const T = MU.T[st.diff] ?? MU.T.normal, mm = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`, nms = st.pows.map(pw => ANC[pw.k].name).join('と');
-    if (st.ancRose == null) return { pct: Math.min(1, st.t / T), text: `${nms}の浮上まで ${mm(Math.max(0, T - st.t))}` };
+    if (st.ancRose == null) return { pct: T > 0 ? Math.min(1, st.t / T) : 1, text: `${nms}の浮上まで ${mm(Math.max(0, T - st.t))}` };
     const ids = ancIds(st), fs = [...ids].map(i => st.factions[i]), n = st.regions.filter(r => ids.has(r.owner)).length, land = vsLand(st), start = fs.reduce((a, f) => a + (f.start || 0), 0), alive = st.pows.some(pw => pw.sunk == null);
     const tr = fs.reduce((a, f) => a + (f.alive ? f.troops : 0), 0), caps = st.pows.filter(pw => pw.sunk == null).map(pw => ANC[pw.k].capName).join('と');
     return { pct: alive ? Math.max(0, Math.min(1, 1 - n / Math.max(1, start))) : 1, text: alive ? `${st.pows.length > 1 ? '古代帝国' : ANC[st.pows[0].k].blocShort} ${n}地域・兵力${Math.round(tr / 1000)}k（${caps}を取れば勝ち・${Math.round(MU.lose * 100)}%支配で負け・今${Math.round(n / land * 100)}%）` : `${nms}は沈んだ` };
