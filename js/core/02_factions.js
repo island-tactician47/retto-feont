@@ -53,7 +53,7 @@ const WORLD_SC = {
   //   hist：時代（ww2＝1939年、cold＝1962年）。groups：陣営 [名前, 略称, 地図の色相（0〜360）, （使わない）]。国力補正はなし（史実のみ。バランス版は作らない）。同盟国は相互不可侵（pactOf）で、なるべく同じ国を攻める（stepBlocs）
   coldwar: { name: '冷戦の三つ巴', hist: 'cold', text: '1962年の国境で、西側（NATO・日米・親米の国々）、東側（ソ連・東欧・中国・北朝鮮・北ベトナム・キューバ）、第三世界（それ以外のすべて）の三つの同盟が争う',
     groups: [['西側諸国', '西側', 210, 1], ['東側諸国', '東側', 355, 1.3], ['第三世界', '第三世界', 125, 1.6]] },   // 国力補正：陣営の全員にかかる。CPUどうしの対戦で決め直す
-  ww2: { name: '第二次世界大戦', hist: 'ww2', text: '1939年の国境と植民地で、連合国・枢軸国・共産（ソ連とモンゴル）の三つの同盟が争う。ほかの国は中立国として1国ずつ残る',
+  ww2: { name: '第二次世界大戦', hist: 'ww2', text: '1939年の国境と植民地で、連合国・枢軸国・共産（ソ連・モンゴル・中国共産党）の三つの同盟が争う。ほかの国は中立国として1国ずつ残る',
     groups: [['連合国', '連合国', 210, 1], ['枢軸国', '枢軸国', 38, 1], ['共産', '共産', 355, 1]] },
   mwar: { name: '冷戦（ミサイル合戦）', hist: 'cold', hidden: true, text: '1962年の国境で、西側と東側の二大同盟。ほかの国は中立国として1国ずつ残る（代理戦争の舞台）',
     groups: [['西側諸国', '西側', 210, 1], ['東側諸国', '東側', 355, 1.6]] },   // 国力補正：東側は西側の4割ほど
@@ -91,6 +91,7 @@ function factionDefs(J, opts = {}) {
         out.push({ key: tag + s.k, name: s.n, short: s.s, prefs: [], cap: s.c, extraProvs: s.p, group: g ? g[0] : '中立国', al: bi, scMul: 1, pop: s.p.reduce((a, id) => a + J.provs[id].pop, 0) });
       }
       out.blocs = WS.groups.map(g => ({ name: g[0], short: g[1], hue: g[2] }));
+      out.histK = WS.hist;   // 時代の名（ww2・cold）。newGame が st.histK に入れ、地域ごとの国力の倍率（data-hist.js の mc・mt）を引く
       return out;
     }
     if (WS && (J.space || worldMap(J, opts)[0] === 'world')) {

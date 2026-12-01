@@ -38,9 +38,11 @@ function clusterOf(st, rid, kind, extra = 0) {
   return Math.min(CLUSTER.max, b);
 }
 const cityTroopsOf = (st, rid) => { const r = st.regions[rid]; return r.city ? r.city * C.cityTroops * cityPopMul(st, rid) * (1 + clusterOf(st, rid, 'city')) : 0; };
-const regionTroops = (st, rid) => { const p = st.J.provs[rid], r = st.regions[rid]; return (p.tb ?? C.regionBase) + (p.tp ?? p.pop / C.popPerTroop) * (r.scar ?? 1) + cityTroopsOf(st, rid); };
+// 時代シナリオ（第二次世界大戦）の土地ごとの国力の倍率：兵力 mt・収入 mc（tools/gen_hist.py。現代の値を1939年の国力に近づける）。st.histK がなければ（ほかのモード・旧セーブ）常に1
+const histMul = (st, rid, k) => { const H = st.histK && G.DATA_HIST && G.DATA_HIST[st.histK]; return H && H[k] ? H[k][rid] ?? 1 : 1; };
+const regionTroops = (st, rid) => { const p = st.J.provs[rid], r = st.regions[rid]; return (p.tb ?? C.regionBase) + (p.tp ?? p.pop / C.popPerTroop) * (r.scar ?? 1) * (st.histK ? histMul(st, rid, 'mt') : 1) + cityTroopsOf(st, rid); };
 const regionGold = (st, rid) => { const p = st.J.provs[rid], r = st.regions[rid];
-  return p.credits * C.goldPerCredit * (r.scar ?? 1) + (r.factory ? r.factory * C.factoryGold * (1 + clusterOf(st, rid, 'factory')) : 0) + (r.port ? r.port * C.portGold * (1 + clusterOf(st, rid, 'port')) : 0); };
+  return p.credits * C.goldPerCredit * (r.scar ?? 1) * (st.histK ? histMul(st, rid, 'mc') : 1) + (r.factory ? r.factory * C.factoryGold * (1 + clusterOf(st, rid, 'factory')) : 0) + (r.port ? r.port * C.portGold * (1 + clusterOf(st, rid, 'port')) : 0); };
 function maxTroops(st, f) {
   const J = st.J; let m = 0;
   for (const r of st.regions) if (r.owner === f) m += regionTroops(st, r.id);

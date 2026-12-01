@@ -12,6 +12,7 @@ function newGame(J, opts = {}) {
   if (sth) st.sth = sth;
   st.factions = defs.map((d, i) => ({ id: i, key: d.key, name: d.name, short: d.short, group: d.group, color: PALETTE[i % PALETTE.length], prefs: d.prefs, capital: d.cap, alive: true, troops: 0, gold: 300, ai: true, think: rnd() * 2, persona: ['攻め', '慎重', '守り'][i % 3], china: d.china || null, peak: 0, scMul: d.scMul || 1, ...(defs.blocs ? { al: d.al ?? -1 } : {}) }));
   if (st.mu) { const ks = ancKs(J, opts); st.pows = ks.map(k => ({ k, ids: [], sunk: null, cap: ancD(J, k).cap })); st.blocs = [{ name: '人類連合', short: '人類' }, ancBloc(ks)]; st.factions.forEach(f => { f.al = -1; }); }   // 古代帝国：浮上するまで各国はばらばら、浮上したら人類連合（同盟）になる   // v2.31：VSムー大陸。浮上するまで各国はばらばら、浮上したら人類連合（同盟）になる
+  if (defs.histK) st.histK = defs.histK;   // 時代シナリオ：土地ごとの国力の倍率（histMul）を引く印
   if (defs.blocs) st.blocs = defs.blocs.map(b => ({ ...b }));   // v2.29：同盟（陣営）。faction.al が陣営の番号（-1は中立国）
   st.factions.forEach(f => f.prefs.forEach(p => { prefOwner[p] = f.id; }));
   const extraOwner = {}; defs.forEach((d, i) => (d.extraProvs || []).forEach(r => { extraOwner[r] = i; }));   // シナリオで県の一部だけ別の勢力に入れる地域
@@ -51,7 +52,8 @@ function applyPerks(st, f, perks) {
   fa.troops = maxTroops(st, f) * (0.5 + 0.5 * AS(L('start')));
 }
 // マップの倍率（広いほど・敵が多いほど高い）と、勢力の倍率（弱い所から勝つほど高い）
-const WORLD_MAPMUL = { world: 25, eurasia: 12, asia: 8.5, africa: 7, europe: 4, namerica: 3, samerica: 3.2, oceania: 1, antarctica: 1 };
+// v2.34：仕事量＝地域の数＋勢力の数×3 に比例（全世界＝25）。下限1
+const WORLD_MAPMUL = { world: 25, eurasia: 12.5, asia: 9.5, africa: 6, europe: 3, namerica: 3.5, samerica: 2.5, oceania: 1, antarctica: 1 };
 // VS腐海モード（v2.23、世界地図）：国どうしは戦わず（攻撃・ミサイルの撃ち合いなし）、人類で腐海と戦う。
 //   勝ち：腐海を一掃する。負け：自国が滅ぶか、腐海が陸地の VS.lose（5割）を覆う。最初から、陸続きのまとまった地域が国ごとまるごと沈んでいる（vsSeed、v2.25）。
 //   腐海から取り返した土地がそのまま国の成長になる（国どうしで食べ合えない）
@@ -229,6 +231,11 @@ function factionMul(st, f) {
   if (st.J.space) {   // 太陽系：開始時の戦力（mx0＝perk を掛ける前）の中央値を1として、戦力に反比例（弱いほど高い）。陣営モードは 連合:革命:同盟＝5:4:1 なので 0.8・1・4
     const fa = st.factions[f], mx = st.factions.filter(x => x.prefs).map(x => x.mx0 || 0).sort((a, b) => a - b), med = mx[Math.floor(mx.length / 2)] || 1;
     return Math.round(med / Math.max(1, fa.mx0 || med) * 10) / 10;
+  }
+  if (st.J.world) {   // 世界（通常・第二次世界大戦・冷戦・ミサイル合戦）：そのマップでいちばん強い勢力（開始時の戦力 mx0＝perk を掛ける前）を ×0.5 として、戦力の比（強い順）の0.4乗で上がる（0.5〜100）。1未満は0.01刻み・10未満は0.1刻み・10以上は整数
+    const fa = st.factions[f], top = Math.max(1, ...st.factions.filter(x => x.prefs).map(x => x.mx0 || 0));
+    const v = Math.max(0.5, Math.min(100, 0.5 * Math.pow(top / Math.max(1, fa.mx0 || top), 0.4)));
+    return v < 1 ? Math.round(v * 100) / 100 : v < 10 ? Math.round(v * 10) / 10 : Math.round(v);
   }
   const fa = st.factions[f], key = (st.opts && st.opts.map === 'kanto' ? 'k:' : st.opts && st.opts.map === 'region' ? 'r:' : '') + fa.key;
   if (FACTION_MUL[key] != null) return FACTION_MUL[key];
