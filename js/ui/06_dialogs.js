@@ -51,12 +51,17 @@ function overlay(html, buttons, keep) {   // keep：閉じたら開く前の一�
 }
 function showSetup() {
   const keepScroll = $('#overlay').style.display === 'flex' && $('#ovbox').querySelector('[data-mp]') ? $('#ovbox').scrollTop : 0;
+  if (!J.world || J.space) { setup.mwar = false; setup.mu = false; setup.atl = false; }   // ミサイル合戦・ムー・アトランティスは全世界版だけ
+  const worldOnly = !!J.world && !J.space && (setup.mwar || setup.mu || setup.atl);   // この3つのモードでは、マップは「全世界」だけ
+  if (worldOnly) setup.map = 'world';
   if (setup.map !== 'all' || setup.scenario) { setup.korea = false; setup.sakhalin = false; setup.china = false; }
   if (!J.world || setup.map !== 'world' || setup.scenario || setup.vsFukai || setup.mwar || setup.mu || setup.atl) { setup.muExt = false; setup.atExt = false; }
   if (!muUnlocked()) setup.muExt = false;
   if (!atlUnlocked()) setup.atExt = false;
   const SC = setup.map === 'all' && setup.scenario ? Fr.SCENARIOS[setup.scenario] : null;
+  if (J.space && setup.scenario !== 'frontline') setup.scenario = '';   // 太陽系のモードは「通常」か「陣営（三つ巴）」だけ
   const defs = Fr.factionDefs(J, setup);
+  if (J.space && !defs.some(d => d.key === setup.playerKey)) setup.playerKey = (defs.find(d => d.key === 'wEAR') || defs[0]).key;   // 地球連邦（陣営モードでは地球連合軍）
   if (!defs.some(d => d.key === setup.playerKey)) setup.playerKey = J.world ? (defs.some(d => d.key === 'wJPN') ? 'wJPN' : (defs.find(d => /^h\d\d:JP$/.test(d.key)) || defs.slice().sort((a, b) => (b.pop ?? J.prefs[b.prefs[0] - 1].pop) - (a.pop ?? J.prefs[a.prefs[0] - 1].pop))[0]).key) : setup.map === 'region' ? 'g:関東' : SC ? Fr.scenarioKey(setup.scenario, SC.groups[SC.def]) : 'p13';
   const by = {}; defs.forEach(d => (by[d.group] = by[d.group] || []).push(d));
   const rest = () => (J.world && !J.space && !setup.vsFukai ? `<h4>腐海</h4><div class="chips"><button data-fuk="1" class="${setup.fukai !== false ? 'on' : ''}">🍄 腐海あり</button><button data-fuk="0" class="${setup.fukai === false ? 'on' : ''}">なし</button></div><div class="small dim">荒廃度90%以上で建物のない土地が、荒廃した土地（50%以上）と隣り合うと、カウントダウンのあとに腐海が生まれ、荒廃した土地を飲み込みます（飲まれた地域は人口と経済が0に）。大きく育った腐海は荒廃していない土地にも進軍します。腐海は時間では弱りません。一度飲まれた土地は、取り返しても勝利条件の地域数に数えません。🍄腐海ミサイルも使えます。順位や勝利条件の地域数には数えません。</div>` : '') + `<h4>外交</h4><div class="chips"><button data-np="0" class="${!setup.noPact ? 'on' : ''}">🤝 不可侵条約あり</button><button data-np="1" class="${setup.noPact ? 'on' : ''}">なし（全員が敵）</button></div>
@@ -76,11 +81,13 @@ function showSetup() {
   const wm = J.world && J.maps.find(m => m[0] === setup.map), wsc = wm && wm[2].length >= 2 && setup.map !== 'eurasia';   // v2.25：ユーラシアには「開始の配置」の選択はない
   const box = overlay(J.space ? modeSw + `<h2>太陽系フロント</h2>
     <p class="small">遠い未来の太陽系。勢力は星ごとに1つ（地球連邦・火星帝国・水星採掘公社…）。星は公転していて、星どうしの距離（＝兵が着くまでの時間）は刻々と変わります。攻撃に出す割合を決めて、敵の地域をタップするだけ。全プロビの8割を取れば勝ち。</p>
+    <h4>モード</h4><div class="chips"><button data-sc="" class="${setup.scenario !== 'frontline' ? 'on' : ''}">🚀 通常（星ごとに1勢力）</button><button data-sc="frontline" class="${setup.scenario === 'frontline' ? 'on' : ''}">⚔ 陣営（三つ巴）</button></div>
+    <div class="small dim">${setup.scenario === 'frontline' ? esc(Fr.WORLD_SC.frontline.text) + '。戦力比は 連合：革命：同盟 ＝ 5：4：1。要塞は最初から防衛拠点が3段で、首都（根拠地）になります。' : '冥王星・カロンの冥王星連邦（水星と同規模）も加わって10勢力。'}</div>
     <div class="small dim">${esc(J.source || '')}</div>` + rest() : J.world ? modeSw + `<h2>世界フロント</h2>
     <p class="small">列島フロントの世界地図版。国ごとに1つの勢力で、兵力は国全体で1つ。攻撃に出す割合を決めて、敵の地域をタップするだけ。地域に都市・工場・港・防衛拠点を建てて国を育てます。全地域の8割を取れば勝ち。地図は左右がつながっています。</p>
     <h4>モード</h4><div class="chips"><button data-vs="0" class="${!setup.vsFukai && !setup.mwar && !setup.mu && !setup.atl ? 'on' : ''}">⚔ 通常</button><button data-vs="1" class="${setup.vsFukai ? 'on' : ''}">🍄 VS腐海</button><button data-vs="2" class="${setup.mwar && !setup.vsFukai ? 'on' : ''}">🚀 ミサイル合戦（冷戦）</button><button data-vs="3" class="${setup.mu && !setup.atl && !setup.vsFukai && !setup.mwar ? 'on' : ''}">🌊 VSムー大陸</button><button data-vs="4" class="${setup.atl && !setup.mu && !setup.vsFukai && !setup.mwar ? 'on' : ''}">🔱 VSアトランティス</button><button data-vs="5" class="${setup.atl && setup.mu && !setup.vsFukai && !setup.mwar ? 'on' : ''}">🌊🔱 二正面（ムー＆アトランティス）</button></div>
     <div class="small dim">${(setup.atl || setup.mu) && !setup.vsFukai && !setup.mwar && setup.atl ? `全世界マップ。最初は、ふつうの世界の戦い。${Math.round((Fr.MU.T[setup.difficulty] || Fr.MU.T.normal) / 60)}分たつと、${setup.mu ? '太平洋のムー大陸と大西洋のアトランティスが同時に' : '大西洋に、十人の王が治めるアトランティスが'}突如浮上し、全世界に宣戦布告します（その${Fr.MU.warn}秒前に前兆）。アトランティスは十王の十か国の同盟（なるべく同じ相手を狙う）、王都ポセイドニアは同心円の三重の環の中心にあり、外の環から順に取らないと届きません。${setup.mu ? 'この二正面では、アトランティスは十王の連合ではなく大陸ぜんたいで1つの国家になり、ムー（1国・232地域）と合わせて、同じ「古代帝国連合」として二正面から攻めてきます。' : ''}浮上した瞬間、古代帝国以外のすべての国が「人類連合」の同盟になり、古代帝国とは条約を結べません。勝ち：${setup.mu ? '両方の王都（ラ・ムーとポセイドニア）を取って、両方の大陸を沈める' : '王都ポセイドニアを取る（ミサイルで焼いただけではだめ。王都は結界に守られています）'}。負け：自国が滅ぶか、古代帝国が世界の${Math.round(Fr.MU.lose * 100)}%を支配する。強さと浮上の早さは難しさで変わります。` : setup.mu && !setup.vsFukai && !setup.mwar ? `全世界マップ。最初は、ふつうの世界の戦い。${Math.round((Fr.MU.T[setup.difficulty] || Fr.MU.T.normal) / 60)}分たつと、太平洋に超絶国力のムー大陸が突如浮上し、全世界に宣戦布告します（その${Fr.MU.warn}秒前に前兆）。浮上した瞬間、ムー以外のすべての国が「人類連合」の同盟になり（国どうしの戦いはやみ、ムーを大勢で攻める）、ムーとは条約を結べません。勝ち：王都ラ・ムーを取れば（ミサイルで焼いただけではだめ）、ムー大陸は海に沈みます。負け：自国が滅ぶか、ムーが世界の${Math.round(Fr.MU.lose * 100)}%を支配する。ムーの強さと浮上の早さは難しさで変わります。` : setup.mwar && !setup.vsFukai ? `全世界マップ（1962年の国境）。西側と東側の二大同盟（ほかの国は中立国）。同盟国どうしは戦えず、なるべく同じ相手を狙う。全面戦争（DEFCON 1）になるまで、西側と東側の国どうしは陸で戦えず条約も結べない。争う手段はミサイルと、中立国の取り合い（代理戦争）。ミサイルと基地は${Math.round(Fr.MW.cost * 100)}%の値段で、装填も速い。陣営どうしでミサイルを撃つと緊張がたまり、DEFCON が 5→1 と上がる（時間で下がる）。DEFCON 2 で戦略核が解禁、DEFCON 1 で全面戦争（戻らない）。戦略核を撃ち込まれた CPU は必ず撃ち返す。${Math.round(Fr.MW.T / 60)}分たった時点で影響力（地域の割合＋収入の割合）がいちばん大きい勢力の勝ち。` : setup.vsFukai ? `国どうしは戦わず（攻撃・ミサイルの撃ち合いなし）、人類で腐海と戦います。最初から、陸続きのまとまった地域（大陸の一部など。陸地の${Math.round(Fr.VS.sink.easy * 100)}〜${Math.round(Fr.VS.sink.veryhard * 100)}%、強さで変わる）が国ごとまるごと腐海に沈んだ状態で始まります（沈んだ国は最初からいません）。そのあと、腐海の海岸線から波が押し寄せます。腐海から取り返した土地がそのまま国の成長に。腐海を一掃すれば勝ち、自国が滅ぶか腐海が陸地の${Math.round(Fr.VS.lose * 100)}%を覆えば負け。🌿浄化ミサイル（腐海を弱めながら焼け野原に戻す）が使えます。` : 'ふつうの対戦。'}</div>
-    <h4>マップ</h4><div class="chips">${J.maps.map(m => `<button data-mp="${m[0]}" class="${setup.map === m[0] ? 'on' : ''}">${esc(m[1])}<br><small>${Fr.factionDefs(J, { map: m[0] }).length}か国${m[0] === 'world' ? '（重い）' : ''}</small></button>`).join('')}</div>
+    <h4>マップ</h4><div class="chips">${J.maps.map(m => `<button data-mp="${m[0]}" class="${setup.map === m[0] ? 'on' : ''}" ${worldOnly && m[0] !== 'world' ? 'disabled' : ''}>${esc(m[1])}<br><small>${Fr.factionDefs(J, { map: m[0] }).length}か国${m[0] === 'world' ? '（重い）' : ''}</small></button>`).join('')}</div>${worldOnly ? '<div class="small dim">ミサイル合戦・ムー・アトランティスは、全世界マップだけで遊べます。</div>' : ''}
     ${wsc && !setup.vsFukai && !setup.mwar && !setup.mu && !setup.atl ? (() => {   // 開始の配置：各国・大陸ごと、全世界マップでは陣営シナリオも（v2.21）
       const wsOK = setup.map === 'world', cur = setup.scenario === 'continents' || (wsOK && Fr.WORLD_SC[setup.scenario]) ? setup.scenario : '';
       const WS = cur && cur !== 'continents' ? Fr.WORLD_SC[cur] : null;
@@ -93,7 +100,7 @@ function showSetup() {
     <h4>マップ</h4><div class="chips">
       <button data-mp="all" class="${setup.map === 'all' ? 'on' : ''}">🗾 全国（都道府県）${extStar('all')}</button>
       <button data-mp="region" class="${setup.map === 'region' ? 'on' : ''}">🏯 地方区分（8地方＋ロシア）<br><small>サクッと遊べる</small></button>
-      <button data-mp="kanto" class="${setup.map === 'kanto' ? 'on' : ''}">🗼 関東だけ（1都6県）<br><small>いちばん短い</small></button></div>
+      <button data-mp="kanto" class="${setup.map === 'kanto' ? 'on' : ''}">🗼 関東だけ（1都6県）<br><small>市区町村（政令市は区）・354地域</small></button></div>
     ${setup.map === 'all' ? `<h4>開始の配置（シナリオ）</h4><div class="chips"><button data-sc="" class="${!setup.scenario ? 'on' : ''}">47都道府県（通常）</button>${Object.entries(Fr.SCENARIOS).map(([k, v]) => `<button data-sc="${k}" class="${setup.scenario === k ? 'on' : ''}">${esc(v.name)}${extStar('all:' + k)}</button>`).join('')}</div>
     <div class="small dim">${SC ? esc(SC.text) + '。ほかのシナリオ勢力をすべて倒せば勝ち' + (SC.noRu ? '' : '（北方領土のロシアは数えない）') + '。勝った後は延長戦で' + (SC.korea ? '樺太・中国' : '樺太・朝鮮・中国') + 'を加えられる。' : '各都道府県が1つの勢力。全地域の8割を取れば勝ち。'}</div>` : ''}
     <h4>範囲（追加する地域）</h4><div class="chips">

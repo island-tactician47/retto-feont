@@ -57,6 +57,10 @@ const WORLD_SC = {
     groups: [['連合国', '連合国', 210, 1], ['枢軸国', '枢軸国', 38, 1], ['共産', '共産', 355, 1]] },
   mwar: { name: '冷戦（ミサイル合戦）', hist: 'cold', hidden: true, text: '1962年の国境で、西側と東側の二大同盟。ほかの国は中立国として1国ずつ残る（代理戦争の舞台）',
     groups: [['西側諸国', '西側', 210, 1], ['東側諸国', '東側', 355, 1.6]] },   // 国力補正：東側は西側の4割ほど
+  // v2.34：太陽系の陣営モード。水星〜火星の地球連合軍、木星〜海王星のグランゼーラ革命軍、冥王星・カロンの太陽系解放同盟の三つ巴。革命軍の根拠地は木星の衛星軌道上の要塞ゲイルロズ、解放同盟は冥王星軌道上の要塞グリトニル（それぞれ首都）。戦力比は 連合:革命:同盟＝5:4:1（g[3]＝国力補正。mx0 の比がちょうどこうなるよう、perk なしで測って決めた）
+  frontline: { name: '太陽系の三つ巴', spaceOnly: true, hidden: true, text: '地球連合軍（水星〜火星）、グランゼーラ革命軍（木星〜海王星）、太陽系解放同盟（冥王星・カロン）。革命軍の根拠地は木星の要塞ゲイルロズ、解放同盟の根拠地は冥王星の要塞グリトニル',
+    groups: [['地球連合軍', '連合', 'EAR', 0.7557], ['グランゼーラ革命軍', '革命', 'GEI', 1], ['太陽系解放同盟', '解放', 'GLI', 0.9119]],
+    of: (J, p) => ['MER', 'VEN', 'EAR', 'LUN', 'MAR'].includes(p.key) ? 0 : ['GAL', 'SAT', 'URA', 'NEP', 'GEI'].includes(p.key) ? 1 : ['PLU', 'GLI'].includes(p.key) ? 2 : -1 },
   hemis: { name: '北半球 vs 南半球', text: '首都が赤道より北か南かで二つに分かれる',
     groups: [['北半球連合', '北半球', 'USA'], ['南半球連合', '南半球', 'BRA', 10]],   // 南半球は国力が北の1割ほどしかない
     of: (J, p) => wLat(J, p) >= 0 ? 0 : 1 },
@@ -71,6 +75,7 @@ function factionDefs(J, opts = {}) {
   if (J.world) {
     const conts = new Set(worldMap(J, opts)[2]);
     for (const p of J.prefs) {
+      if (p.fort && !(J.space && opts.scenario === 'frontline')) continue;   // 要塞は、太陽系の陣営モードだけの地域（ふつうのモードでは勢力にならない。地域は使われない土地）
       const ps = J.provs.filter(r => r.pref === p.id && conts.has(r.cont)); if (!ps.length) continue;
       const cap = conts.has(J.provs[p.capital].cont) ? p.capital : ps.reduce((a, b) => b.pop > a.pop ? b : a).id;
       defs.push({ key: 'w' + p.key, name: p.name, short: p.short, prefs: [p.id], cap, group: CONT_JA[J.provs[cap].cont] || '' });
@@ -78,7 +83,7 @@ function factionDefs(J, opts = {}) {
     if (opts.muExt && J.mu && !opts.mu && !opts.vsFukai && !opts.mwar && !opts.scenario && worldMap(J, opts)[0] === 'world') defs.push({ key: 'wmu', name: 'ムー帝国', short: 'ムー', prefs: [J.mu.pref], cap: J.mu.cap, group: 'ムー' });
     if (opts.atExt && J.atl && !opts.mu && !opts.atl && !opts.vsFukai && !opts.mwar && !opts.scenario && worldMap(J, opts)[0] === 'world') defs.push({ key: 'watl', name: 'アトランティス十王連合', short: 'アトランティス', prefs: J.atl.prefs.slice(), cap: J.atl.cap, group: 'アトランティス' });   // v2.32：拡張マップ「ムー＆アトランティス入り」（十王は1つの連合国として動く）   // v2.31：拡張マップ「ムー大陸入り」（VSムー大陸をクリアすると選べる）
     // 世界地図のシナリオ（v2.21）：陣営にまとめる。陣営に入らない国は中立国としてそのまま
-    const scK = opts.mwar && !opts.vsFukai ? 'mwar' : opts.scenario, WS = !opts.vsFukai && !opts.mu && !opts.atl && scK && WORLD_SC[scK];   // ミサイル合戦（v2.24）は専用の陣営
+    const scK = opts.mwar && !opts.vsFukai ? 'mwar' : opts.scenario, WS = !opts.vsFukai && !opts.mu && !opts.atl && scK && WORLD_SC[scK] && !!WORLD_SC[scK].spaceOnly === !!J.space && WORLD_SC[scK];   // ミサイル合戦（v2.24）は専用の陣営
     if (WS && WS.hist && G.DATA_HIST && worldMap(J, opts)[0] === 'world') {   // v2.29：時代の国境の国どうしの同盟
       const H = G.DATA_HIST[WS.hist], nb = WS.groups.length, tag = 'h' + String(H.year).slice(2) + ':', out = [];
       for (const s of H.states) {
@@ -88,7 +93,7 @@ function factionDefs(J, opts = {}) {
       out.blocs = WS.groups.map(g => ({ name: g[0], short: g[1], hue: g[2] }));
       return out;
     }
-    if (WS && worldMap(J, opts)[0] === 'world') {
+    if (WS && (J.space || worldMap(J, opts)[0] === 'world')) {
       const gdp = d => J.prefs[d.prefs[0] - 1].gdp, bins = WS.groups.map(() => []), solo = [];
       for (const d of defs) { const i = WS.of(J, J.prefs[d.prefs[0] - 1]); if (i >= 0) bins[i].push(d); else solo.push(d); }
       const out = [];
@@ -120,7 +125,7 @@ function factionDefs(J, opts = {}) {
     return defs;
   }
   // 関東だけ：1都6県で戦う短い版
-  if (opts.map === 'kanto') { for (let id = 8; id <= 14; id++) one('p' + id, [id], P(id).capital); return defs; }
+  if (opts.map === 'kanto') { for (let id = 8; id <= 14; id++) one('p' + id, [id], J.kanto ? J.kanto.caps[id] : P(id).capital); return defs; }   // J.kanto：市区町村の区分（data-kanto.js）。首都は県庁所在地の市区町村
   const SC = opts.map !== 'region' && opts.map !== 'kanto' && opts.scenario && SCENARIOS[opts.scenario];
   if (SC) for (const g of SC.groups) one(scenarioKey(opts.scenario, g), g[2], P(g[3]).capital, { name: g[0], short: g[1], group: 'シナリオ：' + SC.name, scMul: g[4] || 1, extraProvs: g[5] || null });
   else for (let id = 1; id <= 47; id++) one('p' + id, [id], P(id).capital);

@@ -27,7 +27,7 @@ const savePColor = () => { try { if (setup.playerColor) localStorage.setItem(PCO
 const savePerkSel = () => { try { localStorage.setItem(PERKSEL_KEY, JSON.stringify(setup.perks)); } catch (e) {} };
 // トロフィー：勝った勢力ごとに、いちばん難しい難しさを記録（🥉やさしい・🥈ふつう・🥇むずかしい・🏆超難、延長戦も勝てば⭐）
 const DIFF_ORDER = ['easy', 'normal', 'hard', 'veryhard'], TROPHY = ['🥉', '🥈', '🥇', '🏆'];
-const scOn = o => !!o.scenario && !(J.world && (o.vsFukai || o.mwar || o.mu || o.atl)) && (J.world ? (o.scenario === 'continents' ? ((o.map || 'world') !== 'eurasia' && (J.maps.find(m => m[0] === (o.map || 'world')) || [0, 0, []])[2].length >= 2) : !!Fr.WORLD_SC[o.scenario] && (o.map || 'world') === 'world') : (o.map || 'all') === 'all');   // v2.21：世界地図のシナリオは全世界マップだけ   // シナリオが効いているか
+const scOn = o => !!o.scenario && !(J.world && (o.vsFukai || o.mwar || o.mu || o.atl)) && (J.space ? o.scenario === 'frontline' : J.world ? (o.scenario === 'continents' ? ((o.map || 'world') !== 'eurasia' && (J.maps.find(m => m[0] === (o.map || 'world')) || [0, 0, []])[2].length >= 2) : !!Fr.WORLD_SC[o.scenario] && (o.map || 'world') === 'world') : (o.map || 'all') === 'all');   // v2.21：世界地図のシナリオは全世界マップだけ   // シナリオが効いているか
 const scTag = o => (J.world && (o.muExt || o.atExt) ? ':' + (o.muExt ? 'ムー' : '') + (o.muExt && o.atExt ? '＆' : '') + (o.atExt ? 'アトランティス' : '') + '拡張' : '') + (J.world && o.vsFukai ? ':VS腐海' : J.world && o.mu && o.atl ? ':VS二正面' : J.world && o.atl ? ':VSアトランティス' : J.world && o.mu ? ':VSムー' : J.world && o.mwar ? ':ミサイル合戦:同盟' : '') + (scOn(o) ? ':' + o.scenario + (J.world && o.wsHist && Fr.WORLD_SC[o.scenario] && !Fr.WORLD_SC[o.scenario].hist ? ':史実' : '') + (J.world && Fr.WORLD_SC[o.scenario] && Fr.WORLD_SC[o.scenario].hist ? ':同盟' : '') : '');   // v2.29：冷戦・第二次世界大戦・ミサイル合戦は同盟方式（国ごとの勢力）なので、以前の記録と分ける   // シナリオの記録の区別（世界のシナリオは、バランスと史実を別に記録）
 const trophyKey = (o, key) => (o.map || 'all') + scTag(o) + '|' + key;
 function trophyOf(o, key) { const r = meta.trophies[trophyKey(o, key)]; return r == null ? '' : TROPHY[r]; }
@@ -65,12 +65,12 @@ function giveTrophy() {
   if (st.extended && r >= 0 && (meta.extStars[mk] == null || meta.extStars[mk] < r)) { meta.extStars[mk] = r; msg += (msg ? '　' : '') + `★ 延長戦を${Fr.DIFF[st.diff].name}でクリア`; }
   saveMeta(); return msg;
 }
-const mapMulOf = () => J.world ? (Fr.WORLD_MAPMUL[setup.map] || 1) : setup.map === 'kanto' || setup.map === 'region' ? 0.5 : setup.china ? 1.5 : setup.korea && setup.sakhalin ? 1.25 : setup.korea ? 1.2 : setup.sakhalin ? 1.1 : 1;
+const mapMulOf = () => J.space ? Fr.WORLD_MAPMUL.world + 1 : J.world ? (Fr.WORLD_MAPMUL[setup.map] || 1) : setup.map === 'kanto' || setup.map === 'region' ? 0.5 : setup.china ? 1.5 : setup.korea && setup.sakhalin ? 1.25 : setup.korea ? 1.2 : setup.sakhalin ? 1.1 : 1;
 const facMulCache = {};
 function facMulFor(key) {
   const k = (setup.map === 'kanto' ? 'k:' : setup.map === 'region' ? 'r:' : '') + key;
   if (J.world) {   // 世界地図：そのマップの国力の中央値との比から（マップごとに1回だけ計算）
-    const ck = 'w|' + setup.map + scTag(setup);
+    const ck = 'w|' + setup.map + scTag(setup) + (J.space ? ':' + (setup.scenario || '') : '');
     if (!facMulCache[ck]) { const t = Fr.newGame(J, { map: setup.map, scenario: setup.scenario, spectator: true, perks: {} }); facMulCache[ck] = {}; t.factions.forEach((f, i) => { facMulCache[ck][f.key] = Fr.factionMul(t, i); }); }
     return facMulCache[ck][key] ?? 1;
   }

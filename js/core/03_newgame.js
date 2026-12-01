@@ -15,7 +15,8 @@ function newGame(J, opts = {}) {
   if (defs.blocs) st.blocs = defs.blocs.map(b => ({ ...b }));   // v2.29：同盟（陣営）。faction.al が陣営の番号（-1は中立国）
   st.factions.forEach(f => f.prefs.forEach(p => { prefOwner[p] = f.id; }));
   const extraOwner = {}; defs.forEach((d, i) => (d.extraProvs || []).forEach(r => { extraOwner[r] = i; }));   // シナリオで県の一部だけ別の勢力に入れる地域
-  st.regions = J.provs.map(p => ({ id: p.id, owner: extraOwner[p.id] ?? prefOwner[p.pref] ?? -2, city: (opts.muExt && J.mu && p.pref === J.mu.pref) || (opts.atExt && J.atl && p.cont === 'Atl') ? p.muCity || 0 : 0, factory: 0, port: 0, post: 0, silo: 0, sam: 0, build: null }));
+  // 関東マップは市区町村の地域（p.fine）、ほかのマップはこれまでの地域。使わないほうは持ち主なし（-2）
+  st.regions = J.provs.map(p => ({ id: p.id, owner: (p.fine ? opts.map !== 'kanto' : opts.map === 'kanto' && !!J.kanto && p.pref >= 8 && p.pref <= 14) ? -2 : (extraOwner[p.id] ?? prefOwner[p.pref] ?? -2), city: (opts.muExt && J.mu && p.pref === J.mu.pref) || (opts.atExt && J.atl && p.cont === 'Atl') ? p.muCity || 0 : 0, factory: 0, port: 0, post: p.fort ? C.postCap : 0, silo: 0, sam: 0, build: null }));   // p.fort：要塞（太陽系の陣営モード）は最初から防衛拠点3段
   if (J.world) { const conts = new Set(worldMap(J, opts)[2]); for (const r of st.regions) if (!conts.has(J.provs[r.id].cont) && !(opts.muExt && J.mu && J.provs[r.id].cont === 'Mu') && !(opts.atExt && J.atl && J.provs[r.id].cont === 'Atl')) r.owner = -2; }
   const SC = !J.world && opts.map !== 'region' && opts.map !== 'kanto' && opts.scenario && SCENARIOS[opts.scenario];
   const pk = J.world ? (opts.playerKey || (defs.some(d => d.key === 'wJPN') ? 'wJPN' : (defs.find(d => /^h\d\d:JP$/.test(d.key)) || defs[0]).key)) : opts.playerKey || (SC ? scenarioKey(opts.scenario, SC.groups[SC.def]) : opts.map === 'region' ? 'g:関東' : 'p13');
@@ -160,7 +161,7 @@ function ancD(J, k) {   // 古代帝国の地図データ。kings：その大陸
 function ancKs(J, o) { return ['mu', 'atl'].filter(k => o[k] && ancD(J, k)); }   // 今のゲームに出る古代帝国
 function ancBloc(ks) { return ks.length > 1 ? { name: '古代帝国連合', short: '古代' } : { name: ANC[ks[0]].blocName, short: ANC[ks[0]].blocShort }; }
 const ancIds = st => { const s = new Set(); for (const pw of st.pows || []) for (const i of pw.ids) s.add(i); return s; };
-const muShield = (st, rid) => st.mu && st.pows.some(pw => pw.ids.length && pw.sunk == null && rid === pw.cap && pw.ids.some(i => st.factions[i].alive));   // 王都の結界：ミサイルでは焼けない（取るには攻め落とすしかない）
+const muShield = (st, rid) => !!st.J.provs[rid].fort || st.mu && st.pows.some(pw => pw.ids.length && pw.sunk == null && rid === pw.cap && pw.ids.some(i => st.factions[i].alive));   // 王都の結界：ミサイルでは焼けない（取るには攻め落とすしかない）。太陽系の要塞（p.fort）も同じ：ミサイルでは焼けず、攻め落とすしかない
 function stepMu(st) {
   const J = st.J, T = MU.T[st.diff] ?? MU.T.normal;
   if (st.ancRose != null) {   // 王都を「取られた」ときだけ沈む（ミサイルで焼け野原になっただけでは沈まない。焼けたら、人類が取りにいく）
@@ -214,6 +215,7 @@ const vsLand = st => st.regions.filter(r => r.owner !== -2).length;
 const vsFk = st => st.regions.filter(r => r.owner === FUKAI).length;
 function mapMul(st) {
   const o = st.opts || {};
+  if (st.J.space) return WORLD_MAPMUL.world + 1;   // 太陽系：全世界マップの倍率＋1（全世界が25なら26）
   if (st.J.world) return WORLD_MAPMUL[o.map || 'world'] || 1;
   if (o.map === 'kanto') return 0.5;
   if (o.map === 'region') return 0.5;
@@ -224,6 +226,10 @@ function mapMul(st) {
   return 1;
 }
 function factionMul(st, f) {
+  if (st.J.space) {   // 太陽系：開始時の戦力（mx0＝perk を掛ける前）の中央値を1として、戦力に反比例（弱いほど高い）。陣営モードは 連合:革命:同盟＝5:4:1 なので 0.8・1・4
+    const fa = st.factions[f], mx = st.factions.filter(x => x.prefs).map(x => x.mx0 || 0).sort((a, b) => a - b), med = mx[Math.floor(mx.length / 2)] || 1;
+    return Math.round(med / Math.max(1, fa.mx0 || med) * 10) / 10;
+  }
   const fa = st.factions[f], key = (st.opts && st.opts.map === 'kanto' ? 'k:' : st.opts && st.opts.map === 'region' ? 'r:' : '') + fa.key;
   if (FACTION_MUL[key] != null) return FACTION_MUL[key];
   // 計算していない勢力（朝鮮半島・中国など）は、開始時の国力から：同じマップの中央値との比の0.5乗

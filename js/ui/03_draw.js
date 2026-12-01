@@ -287,6 +287,7 @@ function drawSpaceLanes(c) {
   c.save(); c.lineCap = 'round'; c.font = 'bold 12px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
   for (const l of J.lanes) {
     if (l[2] !== 2) continue;
+    if (st.regions[l[0]].owner === -2 || st.regions[l[1]].owner === -2) continue;   // 使われない地域（ふつうのモードの要塞）の航路は描かない
     // プレイ中は「自国の地域と、他国・空き地の地域」をつなぐ航路だけ描く（全部描くとぐちゃぐちゃになる）。自国どうしの航路は薄く。選んだ地域の航路は常に描く
     let mineBoth = false;
     if (!st.spectator && st.player >= 0 && !(sel !== null && (l[0] === sel || l[1] === sel))) {

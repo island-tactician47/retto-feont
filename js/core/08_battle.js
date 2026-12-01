@@ -8,7 +8,7 @@ function sizeSum(st, f) { let s = 0; for (const r of st.regions) if (r.owner ===
 function defPer(st, f) { if (f < 0) return C.minGarrison; return st.factions[f].troops / sizeSum(st, f) + C.minGarrison * 0.2; }   // 1地域あたりの兵（密度）
 function modOf(st, rid, viaSea, port, from) {
   const r = st.regions[rid], fa = st.factions[r.owner];
-  let m = terrainOf(st, rid).mul + C.postBonus[Math.min(C.postCap, r.post || 0)]; if (riverOf(st, from, rid)) m *= TERRAIN.river; if (fa && fa.capital === rid) m *= C.capitalDef; if (viaSea && !port) m *= C.seaDef; if (st.J.space) m *= spaceLaneDefOf(st, from, rid); return m;
+  let m = terrainOf(st, rid).mul + C.postBonus[Math.min(C.postCap, r.post || 0)]; if (riverOf(st, from, rid)) m *= TERRAIN.river; if (fa && fa.capital === rid) m *= C.capitalDef; if (st.J.provs[rid].fort) m *= C.fortDef; if (viaSea && !port) m *= C.seaDef; if (st.J.space) m *= spaceLaneDefOf(st, from, rid); return m;
 }
 const defLossOf = (st, rid) => (st.regions[rid].owner >= 0 ? st.factions[st.regions[rid].owner].troops / sizeSum(st, st.regions[rid].owner) : 0);
 function atkCost(st, rid, attTroops, viaSea, port, from) {

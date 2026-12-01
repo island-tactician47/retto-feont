@@ -4,7 +4,7 @@
 const wrapDx = (J, dx) => { if (!J.wrap) return dx; dx = ((dx % J.W) + J.W) % J.W; return dx > J.W / 2 ? dx - J.W : dx; };   // 左右がつながった地図では近い回りで測る
 const pdist = (st, a, b) => Math.hypot(wrapDx(st.J, st.J.provs[a].x - st.J.provs[b].x), st.J.provs[a].y - st.J.provs[b].y);
 // 渡河・上陸の距離の遅れ（v2.28）：航路・川・海峡をまたぐ移動は、100kmまでは変わらず、そこから400kmごとに+1倍かかる（最大5倍）。陸続きは1倍
-let SPACE_SLOW = 1.2;   // 太陽系：侵攻・奪取・腐海の歩みの所要時間にかかる倍率（全体の長さの調整用。日本・世界には効かない）
+let SPACE_SLOW = 1.3;   // 太陽系：侵攻・奪取・腐海の歩みの所要時間にかかる倍率（全体の長さの調整用。日本・世界には効かない）
 const laneTime = (st, a, b) => st.J.space ? SPACE_SLOW * ((a === null || a === undefined || laneType(st, a, b) === 0) ? 1 : spaceLaneK(pdist(st, a, b))) : (a === null || a === undefined || laneType(st, a, b) === 0) ? 1 : Math.min(5, 1 + Math.max(0, pdist(st, a, b) - 100) / 400);
 // 撃てる基地（射程内で装填済み、いちばん近い所）
 function siloFor(st, f, target, kind) {

@@ -111,15 +111,17 @@ function victoryProgress(st, fid) {
   if (st.vs) { const fk = vsFk(st), land = vsLand(st), fa = st.factions[fid];
     return { pct: Math.max(0, Math.min(1, 1 - fk / Math.max(1, st.vsPeak || fk))), text: `${(st.vsWave || 0) < (st.vsWaves || 0) ? `第${st.vsWave + 1}波まで${Math.max(0, Math.ceil(st.vsNext - st.t))}秒（全${st.vsWaves}波）・` : '最後の波のあと・'}腐海${fk}地域（陸地の${Math.round(fk / land * 100)}%・${Math.round(VS.lose * 100)}%で負け）・取り返した${fa && fa.vsTaken || 0}` }; }
   let mine = regionsOf(st, fid).length;
-  if (st.opts && st.opts.scenario && !st.extended && (st.opts.map || 'all') === 'all') {
+  if (st.opts && st.opts.scenario && !st.extended && !st.J.world && (st.opts.map || 'all') === 'all') {   // 日本版のシナリオだけ（世界・太陽系の陣営は別）
     const foes = st.factions.filter(f => f.alive && f.id !== fid && f.key.startsWith('s:'));
     const fr = foes.reduce((a, f) => a + regionsOf(st, f.id).length, 0);
     return { pct: mine / Math.max(1, mine + fr), text: `残り${foes.length}勢力（敵${fr}地域）` };
   }
   mine = winCountU(st, fid);   // 不毛な土地は数えない（同盟は陣営ぜんたい）
   const n = liveN(st), need = winNeed(st, fid), base = Math.ceil(n * (st.extended ? C.winShareExt : C.winShare)), bl = st.blocs && st.factions[fid].al >= 0 ? st.blocs[st.factions[fid].al].short + '：' : '';
-  return { pct: Math.min(1, mine / Math.max(1, need)), text: mine >= need ? bl + '勝利条件達成' : `${bl}あと${need - mine}地域（${need > base ? `全${n}の${Math.round(need / n * 100)}%：最初の地域＋全体の2割` : `全${n}の${st.extended ? 9 : 8}割`}）` };
+  return { pct: Math.min(1, mine / Math.max(1, need)), text: mine >= need ? (fortHeld(st, fid) ? bl + '勝利条件達成' : bl + '地域は足りた：あとは両方の要塞を押さえる') : `${bl}あと${need - mine}地域（${need > base ? `全${n}の${Math.round(need / n * 100)}%：最初の地域＋全体の2割` : `全${n}の${st.extended ? 9 : 8}割`}）` };
 }
+// 太陽系の陣営モード：全体の8割に加えて、両方の要塞（ゲイルロズ・グリトニル）の根拠地を自分が持っていること（要塞戦が鍵）。ほかのモードでは常に true
+const fortHeld = (st, f) => !(st.opts && st.opts.scenario === 'frontline' && st.J.space) || st.J.provs.every(p => !(p.fort && p.capital) || st.regions[p.id].owner === f);
 function checkOver(st) {
   const alive = st.factions.filter(f => f.alive);
   if (st.mu) {   // VSムー大陸（v2.31）：ふつうの勝利条件はなし。王都を落とせば人類の勝ち／自国が滅ぶか、ムーが世界の MU.lose を支配したら負け
@@ -147,7 +149,7 @@ function checkOver(st) {
     return;
   }
   // シナリオ（延長戦の前）：ほかのシナリオ勢力をすべて倒したら勝ち（北方領土のロシアは数えない）
-  if (st.opts && st.opts.scenario && !st.extended && (st.opts.map || 'all') === 'all') {
+  if (st.opts && st.opts.scenario && !st.extended && !st.J.world && (st.opts.map || 'all') === 'all') {   // 日本版のシナリオだけ（世界・太陽系の陣営は別）
     const sc = alive.filter(f => f.key.startsWith('s:'));
     if (!st.spectator && !st.factions[st.player].alive) { st.over = { win: false, t: st.t, text: `${st.factions[st.player].name}は滅亡した` }; return; }
     if (sc.length === 1) st.over = { win: st.spectator || sc[0].id === st.player, t: st.t, winner: sc[0].id, text: `${sc[0].name}がシナリオ「${SCENARIOS[st.opts.scenario].name}」を制した` };
@@ -157,9 +159,9 @@ function checkOver(st) {
     const me = st.factions[st.player];
     if (!me.alive) { st.over = { win: false, t: st.t, text: `${me.name}は滅亡した` }; return; }
     const n = winCountU(st, me.id), one = unitsAlive(st) === 1;   // v2.29：同盟は陣営ぜんたいで勝つ
-    if (one || n >= winNeed(st, me.id)) st.over = { win: true, t: st.t, text: one ? (st.J.world ? worldMap(st.J, st.opts)[1].replace(/^\S+ /, '') + 'を統一した' : st.opts.map === 'kanto' ? '関東を統一した' : '全国を統一した') : `全地域の${Math.round(n / st.activeN * 100)}%を手中に収めた` };
+    if (one || (n >= winNeed(st, me.id) && fortHeld(st, me.id))) st.over = { win: true, t: st.t, text: one ? (st.J.world ? worldMap(st.J, st.opts)[1].replace(/^\S+ /, '') + 'を統一した' : st.opts.map === 'kanto' ? '関東を統一した' : '全国を統一した') : `全地域の${Math.round(n / st.activeN * 100)}%を手中に収めた` };
   } else {
-    const won = unitsAlive(st) === 1 ? [alive[0]] : alive.filter(f => winCountU(st, f.id) >= winNeed(st, f.id));
+    const won = unitsAlive(st) === 1 ? [alive[0]] : alive.filter(f => winCountU(st, f.id) >= winNeed(st, f.id) && fortHeld(st, f.id));
     const top = won.length ? [won.reduce((a, b) => winCountU(st, b.id) > winCountU(st, a.id) ? b : a)] : null;
     if (top) st.over = { win: true, t: st.t, winner: top[0].id, text: `${unitName(st, top[0].id)}が覇権を握った` };
   }
