@@ -19,7 +19,7 @@ cv.addEventListener('pointermove', e => {
   if (!pointers.has(e.pointerId)) return;
   const p = lxy(e); pointers.set(e.pointerId, p);
   if (pinch && pointers.size === 2) { const [a, b] = [...pointers.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2; const nsc = Math.max(minSc(), Math.min(MAXSC, pinch.sc * d / pinch.d)); const wx = (pinch.cx - pinch.ox) / pinch.sc, wy = (pinch.cy - pinch.oy) / pinch.sc; view.sc = nsc; view.ox = cx - wx * nsc; view.oy = cy - wy * nsc; return; }
-  if (drag && drag.id === e.pointerId) { if (Math.hypot(p.x - drag.x, p.y - drag.y) > (drag.type === 'touch' ? 10 : 4)) drag.moved = true; if (drag.moved) { view.ox = drag.ox + p.x - drag.x; view.oy = drag.oy + p.y - drag.y; } }
+  if (drag && drag.id === e.pointerId) { if (Math.hypot(p.x - drag.x, p.y - drag.y) > (drag.type === 'touch' ? 10 : 4)) drag.moved = true; if (drag.moved) { followSel = false; view.ox = drag.ox + p.x - drag.x; view.oy = drag.oy + p.y - drag.y; } }
 });
 function endP(e) {
   if (!pointers.has(e.pointerId)) return;   // 記録にない指（リセット済み）のイベントは無視
@@ -40,10 +40,11 @@ cv.addEventListener('wheel', e => { e.preventDefault(); const p = lxy(e), w = S2
 function tap(p) {
   if (replay) return;   // リプレイ中は地図を動かすだけ（終了は上のバーをタップ）
   const w = S2W(p.x, p.y), rid = regionAt(w.x, w.y);
-  if (rid === null) { sel = null; renderSel(); return; }
+  if (rid === null) { sel = null; followSel = false; renderSel(); return; }
   const o = st.regions[rid].owner;
   // タップは選ぶだけ。敵の地域なら、その勢力に「攻撃」か「外交」を選ぶカードが出る
   sel = rid; renderSel(true);
+  if (J.space) followSel = true;   // 太陽系：星は公転で動くので、カメラが追いかける
 }
 window.addEventListener('keydown', e => {
   if ($('#overlay').style.display === 'flex') return;

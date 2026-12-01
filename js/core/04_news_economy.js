@@ -4,7 +4,7 @@
 const BLD = [['city', '都市'], ['factory', '工場'], ['port', '港'], ['post', '要塞'], ['silo', 'ミサイル基地'], ['sam', '防空基地']];
 const bsnap = r => BLD.map(([k]) => r[k] || 0);
 const bltext = bl => BLD.map(([k, n], j) => bl[j] ? n + '×' + bl[j] : '').filter(Boolean).join('・') || 'なし';
-const pplF = n => n >= 1e8 ? (n / 1e8).toFixed(2).replace(/\.?0+$/, '') + '億人' : n >= 1e4 ? Math.round(n / 1e4).toLocaleString() + '万人' : Math.round(n) + '人';
+const pplF = n => n >= 99995000 ? (n / 1e8).toFixed(2).replace(/\.?0+$/, '') + '億人' : n >= 1e4 ? Math.round(n / 1e4).toLocaleString() + '万人' : Math.round(n) + '人';
 const kF = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(Math.round(n));
 const snapR = (st, id) => ({ b: bsnap(st.regions[id]), pop: st.J.provs[id].pop * (st.regions[id].scar ?? 1) });
 function news(st, text, inv, kind) {

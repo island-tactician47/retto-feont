@@ -151,8 +151,9 @@ function renderSel(force) {
   if (!force && key === selKey) { updSel(); return; } selKey = key;
   const pref = J.prefs[p.pref - 1];
   let h = `<div class="card"><div class="row"><h3>${esc(p.name)} <span class="small dim">${esc(pref.short)}</span></h3><button id="selX" style="min-height:28px;padding:0 8px">✕</button></div>
-    <div class="small"><span class="dot" style="${o >= 0 ? dotStyle(st.factions[o]) : 'background:' + colorOf(o)}"></span>${o >= 0 ? esc(st.factions[o].name) : '—'}　${cityMark(sel)}人口${(Fr.effPop(st, sel) / 10000).toFixed(1)}万${(r.scar != null && r.scar < 1) || r.fd != null ? '<span class="bad">（被害後）</span>' : ''}・${fmt(p.area)}km²　${r.city ? '🏙' + r.city : ''}${r.factory ? ' 🏭' + r.factory : ''}${r.port ? ' ⚓' + (r.port > 1 ? r.port : '') : ''}${r.post ? ' 🛡' + (r.post > 1 ? r.post : '') : ''}${r.build ? ' 🚧' + Fr.BUILD[r.build.kind].name + '建設中' : ''}${(r.scar != null && r.scar < 1) || r.fd != null ? ` <span class="bad">荒廃度 ${Math.round((r.fd != null ? r.fd : 1 - r.scar) * 100)}%${r.fd != null && r.owner !== Fr.FUKAI ? '・不毛（勝利条件に数えない）' : ''}</span>` : ''}</div>${bonusLine(sel)}${terrainLine(sel)}`;
+    <div class="small"><span class="dot" style="${o >= 0 ? dotStyle(st.factions[o]) : 'background:' + colorOf(o)}"></span>${o >= 0 ? esc(st.factions[o].name) : '—'}　${cityMark(sel)}人口${popCardF(Fr.effPop(st, sel))}${(r.scar != null && r.scar < 1) || r.fd != null ? '<span class="bad">（被害後）</span>' : ''}・${fmt(p.area)}km²　${r.city ? '🏙' + r.city : ''}${r.factory ? ' 🏭' + r.factory : ''}${r.port ? ' ⚓' + (r.port > 1 ? r.port : '') : ''}${r.post ? ' 🛡' + (r.post > 1 ? r.post : '') : ''}${r.build ? ' 🚧' + Fr.BUILD[r.build.kind].name + '建設中' : ''}${(r.scar != null && r.scar < 1) || r.fd != null ? ` <span class="bad">荒廃度 ${Math.round((r.fd != null ? r.fd : 1 - r.scar) * 100)}%${r.fd != null && r.owner !== Fr.FUKAI ? '・不毛（勝利条件に数えない）' : ''}</span>` : ''}</div>${bonusLine(sel)}${terrainLine(sel)}`;
   if (J.space) h += spaceRoutesHTML(sel);
+  h += originHintHTML(sel);
   if (f && o === f.id) {
     h += `<div class="btns">${Object.entries(Fr.BUILD).map(([k, b]) => { const c = Fr.canBuild(st, f.id, sel, k); const cost = Fr.buildCost(st, f.id, k); return `<button data-b="${k}" ${c.ok ? '' : 'disabled'} title="${esc(b.text)}">${b.icon} ${b.name}<br><small>${c.ok || c.why === '金が足りない' ? '💰' + kfmt(cost) + nextBonus(k) : esc(c.why)}</small></button>`; }).join('')}</div>
       <div class="small dim">都市の上限${Fr.ccapOf(p)}段階（現実の人口密度・経済力から）・工場はどこでも${Fr.fcapOf(p)}段階・港は3段階まで。港・工場・都市は、重ねたり隣に並べたりすると集積ボーナス（同じ種類：重ねて1段階+15%・陸続きの隣1段階+10%、違う種類：同じ地域か隣の1段階ごとに+5%、上限+100%）。まとめるほど強いが、ミサイル（特に戦略核）でまとめて焼かれる</div>`;
@@ -230,6 +231,15 @@ function doAttack(rid) {
 }
 let toastT = 0;
 function toast(t) { const el = $('#toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => { el.style.display = 'none'; }, 1800); }
+// 敵の攻勢元（v2.35）：進軍中の敵の前線が、この地域から出ているとき、焼けば攻撃隊の兵力がどれだけ消えるか（前線の数で均等に割った分 × 割合。焼け野原になるときだけ。巡航は防衛拠点があると焼けない）
+function originHintHTML(rid) {
+  if (!st || st.spectator || replay) return '';
+  const r = st.regions[rid]; if (!r || r.owner < 0 || r.owner === st.player) return '';
+  let share = 0, atMe = false; for (const a of st.attacks) { if (a.att !== r.owner || !a.fronts.length) continue; for (const x of a.fronts) if (x.from === rid) { share += a.troops / a.fronts.length; if (a.def === st.player) atMe = true; } }
+  if (share < 1) return '';
+  const k = v => Math.round(v / 100) / 10 + 'k';
+  return `<div class="small" style="margin-top:4px;color:${atMe ? '#ffb38a' : 'inherit'}">⚔ ${atMe ? 'あなたを攻めている' : '敵の'}攻勢元（焼くと攻撃隊の兵力が消える）：${r.post > 0 ? '巡航は防衛拠点があり焼けない' : '巡航 −' + k(share * ORIGIN_RATE.cruise)}・弾道 −${k(share * ORIGIN_RATE.ballistic)}・戦略核 −${k(share * ORIGIN_RATE.strategic)}</div>`;
+}
 // 太陽系：選んだ地域から出る星の間の航路。いまの所要時間と、これからいちばん近づく時刻（そのときの所要時間）
 function spaceRoutesHTML(sel) {
   const out = [], mm = s => `${Math.floor(s / 60)}分${String(Math.round(s % 60)).padStart(2, '0')}秒`;

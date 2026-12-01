@@ -151,7 +151,7 @@ function warStats() {
   for (const f of st.factions) for (const k in f.fired || {}) { kinds[k] = (kinds[k] || 0) + f.fired[k]; total += f.fired[k]; if (!st.spectator && f.id === st.player) mine += f.fired[k]; }
   return { cas, all, kinds, total, mine };
 }
-const peopleFmt = n => n >= 1e8 ? (n / 1e8).toFixed(2).replace(/\.?0+$/, '') + '億人' : n >= 1e4 ? Math.round(n / 1e4).toLocaleString() + '万人' : Math.round(n) + '人';
+const peopleFmt = n => n >= 99995000 ? (n / 1e8).toFixed(2).replace(/\.?0+$/, '') + '億人' : n >= 1e4 ? Math.round(n / 1e4).toLocaleString() + '万人' : Math.round(n) + '人';
 function warLine() {
   const w = warStats(), pc = w.all > 0 ? w.cas / w.all * 100 : 0;
   return `<p class="small">☠ 戦いで被害を受けた人数：<b>${peopleFmt(w.cas)}</b>（総人口の${pc < 10 ? pc.toFixed(1) : Math.round(pc)}%）<span class="dim">　ミサイルの被害と腐海で減った人口の合計</span><br>🚀 発射されたミサイル：<b>${w.total}発</b>${w.total ? '（' + Object.entries(w.kinds).filter(([, n]) => n).map(([k, n]) => (Fr.MISSILE[k] ? Fr.MISSILE[k].name : k) + n).join('・') + '）' : ''}${!st.spectator && w.mine ? `　うち自分 <b>${w.mine}発</b>` : ''}</p>`;

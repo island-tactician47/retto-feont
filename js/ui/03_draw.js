@@ -260,6 +260,7 @@ function drawMini() {
   for (const sh of J.wrap ? [-J.W, 0, J.W] : [0]) c.strokeRect((vx + sh - g.b.x0) * g.s, (vy - g.b.y0) * g.s, vw * g.s, vh * g.s);
 }
 function miniGo(e) {
+  followSel = false;
   if (!miniG) return; const m = mini.getBoundingClientRect(), r = cv.getBoundingClientRect();
   const wx = miniG.b.x0 + (e.clientX - m.left) / miniG.s, wy = miniG.b.y0 + (e.clientY - m.top) / miniG.s;
   view.ox = r.width / 2 - wx * view.sc; view.oy = r.height / 2 - wy * view.sc;
@@ -270,6 +271,7 @@ mini.addEventListener('pointermove', e => { if (miniDown) miniGo(e); });
 mini.addEventListener('pointerup', () => { miniDown = false; }); mini.addEventListener('pointercancel', () => { miniDown = false; });
 function draw() {
   updateSpacePose();
+  if (followSel) followStep();
   normView();
   drawMini();
   const d = window.devicePixelRatio || 1;

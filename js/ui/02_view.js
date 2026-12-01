@@ -3,6 +3,14 @@
 /* ---- 描画（地図は変化したときだけ描き直す） ---- */
 const layer = document.createElement('canvas'), lctx = layer.getContext('2d');
 let layerKey = '';
+// 太陽系：タップした地域をカメラが追いかける（星は公転で動くので）。地図をドラッグする・全体に戻す・選択を外すと止まる（v2.35）
+let followSel = false;
+function followStep() {
+  if (!J.space || sel === null || replay) { followSel = false; return; }
+  const q = J.provs[sel], r = cv.getBoundingClientRect(), top = 80, bottom = isNarrow() ? 170 : 120;   // 見える範囲（fitBox と同じ）の真ん中へ
+  const tx = r.width / 2 - (q.x + WX) * view.sc, ty = top + (r.height - top - bottom) / 2 - q.y * view.sc;
+  view.ox += (tx - view.ox) * 0.2; view.oy += (ty - view.oy) * 0.2;
+}
 function resize() {
   const d = window.devicePixelRatio || 1, r = cv.getBoundingClientRect();
   cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d);
@@ -19,6 +27,7 @@ function activeBox(own) {
   return { x0, y0, x1, y1 };
 }
 function fitBox(b, pad = 60) {
+  followSel = false;
   const r = cv.getBoundingClientRect(), top = 80, bottom = isNarrow() ? 170 : 120;
   const w = r.width, h = r.height - top - bottom;
   const sc = Math.min(w / (b.x1 - b.x0 + pad * 2), h / (b.y1 - b.y0 + pad * 2));

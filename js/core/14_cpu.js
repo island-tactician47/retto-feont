@@ -178,7 +178,8 @@ function aiMissiles(st, f, mine, B = { n: 9 }) {
     const w = (isLead(st, r.owner) ? 3 : 1) * (jtM >= 0 && r.owner === jtM ? 2.5 : 1) * (1 + hateOf(st, f, r.owner) / 30) * (war && war.def === r.owner ? 2 : 1) * (fa.focus === r.owner ? 2 : 1)
       * (mwRivals(st, f, r.owner) ? (fa.mwRev === r.owner ? 8 : st.defcon === 2 ? 0.2 : 3) : 1);   // ミサイル合戦：相手陣営を狙う（報復は最優先、核の危機のときは控える）   // 集中している相手（終盤・総力戦）も狙う
     const fkNb = st.fukai && kind !== 'fukai' && landAdj(st, M, r.id).some(x => st.regions[x].owner === FUKAI && st.regions[x].fd > 0);
-    if (w < (fkNb ? 1 : 1.5)) continue;   // 腐海の隣の敵地は、一位や憎い相手でなくても狙う
+    const ob = originBonus(st, f, r.id, kind);   // 自分を攻めている敵の攻勢元（焼けば攻撃隊の兵力が消える）
+    if (w < (fkNb ? 1 : 1.5) && ob <= 0) continue;   // 腐海の隣の敵地は、一位や憎い相手でなくても狙う。攻めてきている敵の攻勢元も狙う
     const val = x => { const q = st.regions[x]; return q.city * 2 + q.factory * 2 + q.silo * 4 + q.sam * 2 + (st.factions[q.owner].capital === x ? 2 : 0) + 0.5; };
     let v = (kind === 'strategic' ? nukePoints(st, r.id).reduce((a, x) => { const q = st.regions[x]; return q.owner === f ? a - 4 * (val(x) + 1) : q.owner < 0 || pactOf(st, f, q.owner) ? a : a + val(x) * (x === r.id ? 1 : 0.6); }, 0) : val(r.id)) * w;   // 自分の領土に落ちる所は避ける
     if (st.fukai) {
@@ -191,6 +192,7 @@ function aiMissiles(st, f, mine, B = { n: 9 }) {
         v += (val(r.id) * 1.5 + ring.reduce((a, x) => a + fkVal(x), 0)) * w * (after >= FK.fastDev ? 2 : 1) * ((st.factions[r.owner].wrath || 0) > 0.6 ? 1.5 : 1);   // 怒りが高い国は、腐海を育てて大海嘯を後押し
       }
     }
+    v += ob * Math.max(1, w);
     if (v > bv && canLaunch(st, f, r.id, kind).ok) { bv = v; best = r.id; }
   }
   if (best !== null && launch(st, f, best, kind)) { B.n--; fa.saving = null; }

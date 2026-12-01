@@ -55,6 +55,32 @@ function hitRegion(r, heavy) {
   else { r.city = Math.max(0, r.city - 1); r.factory = Math.max(0, r.factory - 1); r.post = Math.max(0, (r.post || 0) - 1); r.silo = Math.max(0, r.silo - 1); r.sam = Math.max(0, r.sam - 1); }
   r.build = null;
 }
+// 攻勢元の焼却（v2.35）：地域が焼け野原になる直前に呼ぶ。その地域を攻勢元（x.from）にしている敵の前線（攻撃の兵力は前線の数で均等に割る）の分から、rate の割合の兵力が消え、前線の進み具合は0に戻る。
+// 焼け野原になる地域だけが対象（弾道の爆風だけ受けた隣・防衛拠点を削られただけの巡航は呼ばない）
+function originStrike(st, rid, rate, shooter) {
+  const o = st.regions[rid].owner; if (o < 0) return 0;
+  let lost = 0;
+  for (const a of st.attacks) {
+    if (a.att !== o || !a.fronts.length) continue;
+    const per = a.troops / a.fronts.length; let l = 0;
+    for (const x of a.fronts) if (x.from === rid) { l += per * rate; x.prog = 0; }
+    if (l > 0) { a.troops = Math.max(0, a.troops - l); lost += l; }
+  }
+  if (lost > 0) {
+    const F = st.factions, nm = st.J.provs[rid].name;
+    news(st, `🔥 ${F[shooter].short}が${F[o].short}の攻勢元${nm}を焼き払い、攻撃隊の兵力が${kF(lost)}消えた`, [shooter], 'good');
+    news(st, `🔥 攻勢元${nm}が${F[shooter].short}に焼かれ、攻撃隊の兵力が${kF(lost)}消えた`, [o], 'bad');
+    addLog(st, `🔥 ${F[o].short}の攻勢元${nm}が焼かれ、攻撃隊の兵力が${kF(lost)}消えた`, o);
+  }
+  return lost;
+}
+// CPU 用：この地域を焼いたとき、自分（f）を攻めている敵の攻撃隊から消せる兵力の見込み（敵の最大兵力に対する割合を、地域の価値と同じくらいの大きさに）
+function originBonus(st, f, rid, kind) {
+  const r = st.regions[rid]; if (r.owner < 0 || (kind === 'cruise' && r.post > 0)) return 0;
+  let b = 0;
+  for (const a of st.attacks) { if (a.att !== r.owner || a.def !== f || !a.fronts.length) continue; for (const x of a.fronts) if (x.from === rid) b += a.troops / a.fronts.length / Math.max(1, maxTroops(st, a.att)); }
+  return b * 40 * (ORIGIN_RATE[kind] || 0);
+}
 // 戦略核：目標と、陸続きの隣の地域（海峡・航路の先は除く。持ち主を問わない。自分の領土・焼け野原も含む）に1発ずつ弾頭。
 // 迎撃は、各地域の持ち主の防空基地（守備範囲内・装填済み）が近い順に、残った弾頭を撃つ（v2.18）
 // 着弾の被害が及ぶ隣：太陽系では星の中だけ（星をまたがない）。ほかは従来どおり航路・海峡の先も含む
@@ -110,7 +136,7 @@ function hitStrategic(st, m) {
     r.city = 0; r.factory = 0; r.port = 0; r.post = 0; r.silo = 0; r.sam = 0; r.build = null; r.claim = null;
     r.scar = Math.max(0, (r.scar ?? 1) * (x === m.to ? 0.2 : 0.5)); burn(r, x === m.to ? 0.2 : 0.5);
     boom(st, { rid: x, t: st.t, kind: x === m.to ? 'ballistic' : 'cruise' });
-    if (r.owner >= 0) capture(st, x, -1);
+    if (r.owner >= 0) { originStrike(st, x, ORIGIN_RATE.strategic, m.owner); capture(st, x, -1); }
   }
   for (const o of new Set(sn.filter(e => e.o >= 0).map(e => e.o))) reserveLost(st, o, sn.filter(e => e.o === o).map(e => e.x));   // v2.32：焼けた自領を自動で予約
   { // 被害（持ち主ごと）と戦果
@@ -233,6 +259,7 @@ function stepMissiles(st) {
       if (muShield(st, m.to)) { boom(st, { rid: m.to, t: st.t, kind: m.kind }); addLog(st, `🛡 ${st.J.provs[m.to].name}は結界に守られ、ミサイルは効かなかった`, o); continue; }   // ムーの王都の結界
       tr.city = 0; tr.factory = 0; tr.port = 0; tr.post = 0; tr.silo = 0; tr.sam = 0;
       tr.scar = Math.max(0, (tr.scar ?? 1) * 0.8); burn(tr, 0.8);
+      originStrike(st, m.to, ORIGIN_RATE.cruise, m.owner);
       capture(st, m.to, -1); reserveLost(st, o, [m.to]);
       addLog(st, `🔥 ${st.J.provs[m.to].name}は焼け野原になった（荒廃度 ${Math.round(devOf(tr) * 100)}%）`, o);
     } else {
@@ -244,6 +271,7 @@ function stepMissiles(st) {
       if (muShield(st, m.to)) { boom(st, { rid: m.to, t: st.t, kind: m.kind }); addLog(st, `🛡 ${st.J.provs[m.to].name}は結界に守られ、ミサイルは効かなかった`, o); continue; }   // ムーの王都の結界
       tr.city = 0; tr.factory = 0; tr.port = 0; tr.post = 0; tr.silo = 0; tr.sam = 0;
       tr.scar = Math.max(0, (tr.scar ?? 1) * 0.5); burn(tr, 0.5);
+      originStrike(st, m.to, ORIGIN_RATE.ballistic, m.owner);
       capture(st, m.to, -1); reserveLost(st, o, [m.to]);
       addLog(st, `☢ ${st.J.provs[m.to].name}は焼け野原になった（荒廃度 ${Math.round(devOf(tr) * 100)}%）`, o);
     }

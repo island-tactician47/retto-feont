@@ -6,6 +6,8 @@ const cv = $('#cv'), ctx = cv.getContext('2d');
 const SAVE_KEY = J.space ? 'space_front_save' : J.world ? 'sekai_front_save' : 'retto_front_save';
 const TITLE = J.space ? '太陽系フロント' : J.world ? '世界フロント' : '列島フロント';
 const fmt = n => Math.round(n).toLocaleString();
+// 地域カードの人口：1億（9999.5万）以上は億、1万以上は万（1桁）、それ未満は人。以前は万だけで、太陽系で「10000万」になっていた（v2.35）
+const popCardF = n => n >= 99995000 ? (n / 1e8).toFixed(2).replace(/\.?0+$/, '') + '億' : n >= 1e4 ? (n / 1e4).toFixed(1) + '万' : Math.round(n) + '人';
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const isNarrow = () => window.innerWidth <= 820;
 let st = null, sel = null, ratio = 0.3, speed = 1, paused = false;
