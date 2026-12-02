@@ -73,7 +73,7 @@ function aiThink(st, f) {
   const thr = { '攻め': 0.45, '慎重': 0.6, '守り': 0.7 }[fa.persona] / D.aggr;
   const wantAtk = fa.troops >= mx * thr || fa.exodus > st.t;
   if (wantAtk) aiAttack(st, f, mine, mx, D, B);
-  aiMissiles(st, f, mine, B);   // ミサイル基地・防空基地・発射は建設より先に考える（後回しにすると金が建物に消える）
+  if (!fa.col) aiMissiles(st, f, mine, B);   // 植民地は内政だけ（ミサイルを撃たない・防空も建てない）／ミサイル基地・防空基地・発射は建設より先に考える（後回しにすると金が建物に消える）
   aiBuild(st, f, mine, B);
   aiClaim(st, f, mine, B);
   aiFukai(st, f, mine, B);
@@ -155,6 +155,7 @@ function aiAttack(st, f, mine, mx, D, B) {
     if (!st.spectator && o === st.player && st.t < D.grace) continue;   // 開始直後はプレイヤーを狙わない
     nb.set(o, true);
   }
+  if (fa.col) { const atkMe = new Set(st.attacks.filter(a => a.def === f).map(a => a.att)); for (const o of [...nb.keys()]) if (!atkMe.has(o)) nb.delete(o); }   // 植民地は内政だけ：自分からは攻めず、攻められているときの反撃だけ
   if (CPU_HOME && CT.homeProg <= 1 && !exo && fa.homeDef > st.t) for (const o of [...nb.keys()]) if (!(fa.homeFoes || []).includes(o)) nb.delete(o);   // 本土の防衛中は、攻めてきた相手以外を新しく攻めない
   if (!nb.size) return;
   const jt = st.blocs && fa.al >= 0 && st.bt && st.bt[fa.al] ? st.bt[fa.al].f : -1;   // v2.29：同盟の共同の目標（なるべく同じ相手を大勢で攻める）

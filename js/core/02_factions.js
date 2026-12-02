@@ -88,7 +88,7 @@ function factionDefs(J, opts = {}) {
       const H = G.DATA_HIST[WS.hist], nb = WS.groups.length, tag = 'h' + String(H.year).slice(2) + ':', out = [];
       for (const s of H.states) {
         const bi = s.b >= 0 && s.b < nb ? s.b : -1, g = bi >= 0 ? WS.groups[bi] : null;   // ミサイル合戦では第三世界は陣営にしない（個別の中立国）
-        out.push({ key: tag + s.k, name: s.n, short: s.s, prefs: [], cap: s.c, extraProvs: s.p, group: g ? g[0] : '中立国', al: bi, scMul: 1, pop: s.p.reduce((a, id) => a + J.provs[id].pop, 0) });
+        out.push({ key: tag + s.k, name: s.n, short: s.s, prefs: [], cap: s.c, extraProvs: s.p, group: g ? g[0] : '中立国', al: bi, scMul: 1, col: !!s.col, pop: s.p.reduce((a, id) => a + J.provs[id].pop, 0) });
       }
       out.blocs = WS.groups.map(g => ({ name: g[0], short: g[1], hue: g[2] }));
       out.histK = WS.hist;   // 時代の名（ww2・cold）。newGame が st.histK に入れ、地域ごとの国力の倍率（data-hist.js の mc・mt）を引く

@@ -12,6 +12,7 @@ function newGame(J, opts = {}) {
   if (sth) st.sth = sth;
   st.factions = defs.map((d, i) => ({ id: i, key: d.key, name: d.name, short: d.short, group: d.group, color: PALETTE[i % PALETTE.length], prefs: d.prefs, capital: d.cap, alive: true, troops: 0, gold: 300, ai: true, think: rnd() * 2, persona: ['攻め', '慎重', '守り'][i % 3], china: d.china || null, peak: 0, scMul: d.scMul || 1, ...(defs.blocs ? { al: d.al ?? -1 } : {}) }));
   if (st.mu) { const ks = ancKs(J, opts); st.pows = ks.map(k => ({ k, ids: [], sunk: null, cap: ancD(J, k).cap })); st.blocs = [{ name: '人類連合', short: '人類' }, ancBloc(ks)]; st.factions.forEach(f => { f.al = -1; }); }   // 古代帝国：浮上するまで各国はばらばら、浮上したら人類連合（同盟）になる   // v2.31：VSムー大陸。浮上するまで各国はばらばら、浮上したら人類連合（同盟）になる
+  defs.forEach((d, i) => { if (d.col) st.factions[i].col = true; });   // 植民地（第二次世界大戦）：内政だけ（14_cpu.js）
   if (defs.histK) st.histK = defs.histK;   // 時代シナリオ：土地ごとの国力の倍率（histMul）を引く印
   if (defs.blocs) st.blocs = defs.blocs.map(b => ({ ...b }));   // v2.29：同盟（陣営）。faction.al が陣営の番号（-1は中立国）
   st.factions.forEach(f => f.prefs.forEach(p => { prefOwner[p] = f.id; }));

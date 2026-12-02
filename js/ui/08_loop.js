@@ -15,9 +15,11 @@ function pumpNews() {
   if (replay || st.spectator) return;
   for (const n of st.news || []) {
     if (n.id <= newsSeen) continue; newsSeen = n.id;
-    const el = document.createElement('div'); el.className = 'nw ' + n.kind; el.textContent = n.text; box.appendChild(el);
+    const el = document.createElement('div'); el.className = 'nw ' + n.kind; el.textContent = n.text; el.title = 'タップで消す'; box.appendChild(el);
     while (box.children.length > 5) box.removeChild(box.firstChild);
-    setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 600); }, n.kind === 'bad' ? 12000 : 8000);
+    const kill = () => { el.style.opacity = '0'; setTimeout(() => el.remove(), 600); };
+    const tm = setTimeout(kill, n.kind === 'bad' ? 12000 : 8000);
+    el.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); clearTimeout(tm); kill(); });   // タップで消せる（ミサイルが飛び交う終盤でも画面がいっぱいにならない）
   }
 }
 function loop(now) {
