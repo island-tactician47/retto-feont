@@ -63,6 +63,7 @@ const burn = (r, mul) => { if (r.fd != null) r.fd = 1 - (1 - r.fd) * mul; };
 function swallow(st, id, force) {
   const r = st.regions[id]; if (r.owner === -2 || r.owner === FUKAI || (devOf(r) <= 1e-9 && !force)) return false;   // 荒廃度0の土地は、ふつうの侵食では飲まれない（進軍だけが飲める）
   const old = r.owner, had = !bare(r), s0 = snapR(st, id);
+  if (old >= 0) { const fo = st.factions[old]; (fo.fkLost = fo.fkLost || []).push(st.t); }   // 腐海に飲まれた時刻（CPU が「短時間に何地域も失われている」を見る）
   const nbF = map(st.J).adj[id].filter(b => laneType(st, id, b) !== 2 && st.regions[b].owner === FUKAI && st.regions[b].fd > 0).map(b => st.regions[b].fkF ?? st.regions[b].fp ?? 1);
   const nbG = map(st.J).adj[id].filter(b => laneType(st, id, b) !== 2 && st.regions[b].owner === FUKAI && st.regions[b].fd > 0 && st.regions[b].fkG != null && st.fkGs && st.fkGs[st.regions[b].fkG]).map(b => st.regions[b].fkG);
   r.fd = devOf(r) > 1e-9 ? devOf(r) : FK.marchFd; r.fp = nbF.length ? Math.max(...nbF) : 1;

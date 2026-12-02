@@ -13,13 +13,65 @@ function lagView(st, delay) {
   return S[0] || { troops: st.factions.map(f => f.troops), atk: st.attacks.map(a => [a.att, a.def]) };
 }
 function pickByWeight(list, w) { if (!list.length) return null; let x = rnd(), acc = 0; for (let i = 0; i < Math.min(list.length, w.length); i++) { acc += w[i]; if (x <= acc) return list[i]; } return list[Math.min(list.length, w.length) - 1]; }
+// CPU の強さ（v2.35）：難しさの段階（やさしい0・ふつう1・むずかしい2・超難3）。2以上のとき、守りを厚くする（予備の兵・前線の防衛拠点・防空基地に迎撃されにくい目標）。CPU_SMART で切り替えられる（試験用。A/B 比較）
+let CPU_SMART = true;
+const cpuLv = st => !CPU_SMART ? 0 : ({ easy: 0, normal: 1, hard: 2, veryhard: 3 }[st.diff] ?? 1);
+// 難しさごとの設定（やさしい＝なし。ふつう→むずかしい→超難と段階的に強くする）
+//   reserve：攻めに出さず残す予備の兵（最大兵力に対する割合）／postUA：攻められている地域に防衛拠点を建てる重み（0＝建てない）／samK：ミサイルの目標選びで相手の防空基地を避ける強さ／
+//   homeProg・homeCd：本土の防衛（首都が攻められて、進みがこれ以上のとき引き上げる。9＝しない。cd＝同じ国の間隔・秒）／
+//   xLost・xAdj・xSend：新天地を求める動き（腐海に60秒で xLost 地域以上飲まれた、または自領の xAdj 以上が腐海の隣になったら、攻めに出す兵の割合 xSend で総攻撃。0＝しない）
+const CPU_TUNE = [
+  { reserve: 0,    postUA: 0, samK: 0,   homeProg: 9,   homeCd: 0,   xLost: 99, xAdj: 2,    xSend: 0 },
+  { reserve: 0.05, postUA: 2, samK: 0.3, homeProg: 9,   homeCd: 0,   xLost: 8,  xAdj: 0.8,  xSend: 0.5 },
+  { reserve: 0.12, postUA: 4, samK: 0.6, homeProg: 0.7, homeCd: 150, xLost: 5,  xAdj: 0.65, xSend: 0.65 },
+  { reserve: 0.2,  postUA: 6, samK: 0.8, homeProg: 0.5, homeCd: 90,  xLost: 3,  xAdj: 0.5,  xSend: 0.8 },
+];
+const cpuT = st => CPU_TUNE[cpuLv(st)];
+// 新天地を求める（v2.35）：腐海に追われているとき（短時間に何地域も飲まれた／自領の多くが腐海の隣）、守りをやめて、攻めに出す兵を増やして総攻撃に出る（弱い隣国・焼け野原・腐海の取り返しに向かう）。首都の移転はしない。
+let CPU_EXO = true;   // 試験用スイッチ
+function aiExodus(st, f, mine) {
+  const fa = st.factions[f], T = cpuT(st);
+  if (!CPU_EXO || !T.xSend || !st.fukai) return;
+  fa.fkLost = (fa.fkLost || []).filter(t => st.t - t <= 60);
+  const M = map(st.J); let adj = 0; for (const r of mine) if (landAdj(st, M, r.id).some(x => st.regions[x].owner === FUKAI)) adj++;
+  if (fa.fkLost.length >= T.xLost || adj >= Math.max(2, mine.length * T.xAdj)) {
+    if (!(fa.exodus > st.t)) { st.exoN = (st.exoN || 0) + 1; addLog(st, `🧳 ${fa.short}は腐海に追われ、新天地を求めて総攻撃に出た`, f); }
+    fa.exodus = st.t + 30;
+  }
+}
+// 自分（f）が攻められている：自分を攻めている敵の攻撃隊（腐海を除く）の兵力が、自分の今の兵力の15%以上
+const underAttackBy = (st, f) => st.attacks.some(a => a.def === f && a.att !== f && a.troops >= st.factions[f].troops * 0.15);
+// 本土の防衛（v2.35）：超難だけ。攻めている最中に自分が攻められて、首都（本土）が取られそうなら、出している攻撃を引き上げて（兵は全部戻る）、しばらく新しい攻撃を始めない。攻めてきた相手そのものへの反撃・もうすぐ取れる前線・腐海戦は続ける。CPU_HOME で切り替え（試験用）
+let CPU_HOME = true;
+function aiHomeDefense(st, f, mine) {
+  const fa = st.factions[f], atk = st.attacks.filter(a => a.def === f && a.att !== f && a.fronts.length);
+  const HT = cpuT(st);
+  if (!atk.length || fa.exodus > st.t || st.t < (fa.homeCd || 0)) return;   // 新天地を求めているときはしない。同じ国は homeCd 秒に1回まで
+  const cap = fa.capital, comps = compsOf(st, mine.map(r => r.id)), main = new Set(comps.find(c => c.includes(cap)) || comps[0] || []);
+  const foes = new Set();
+  for (const a of atk) {
+    if (a.troops < fa.troops * 0.5) continue;   // 自分の兵の半分に満たない攻撃は気にしない
+    const danger = a.fronts.filter(x => main.has(x.rid) && (x.os ?? 0) <= 1);   // 本土の地域で、攻め手が優勢か接戦
+    if (danger.some(x => x.rid === cap && x.prog >= HT.homeProg)) foes.add(a.att);   // 首都が狙われて、攻め手が優勢か接戦で、5割以上進んでいる
+  }
+  if (!foes.size) return;
+  fa.homeDef = st.t + 15; fa.homeCd = st.t + HT.homeCd; fa.homeFoes = [...foes];
+  let n = 0;
+  for (const a of st.attacks.slice()) {
+    if (a.att !== f || a.def === FUKAI || foes.has(a.def) || a.fronts.some(x => x.prog >= 0.8)) continue;
+    fa.troops += a.troops; st.attacks.splice(st.attacks.indexOf(a), 1); n++;   // 兵は全部戻る（人間の撤退は7割。CPU の引き上げは損をさせない＝兵力が減り続けて停滞しないように）
+  }
+  if (n) { st.homeRecalls = (st.homeRecalls || 0) + n; addLog(st, `🛡 ${fa.short}が${n}件の攻撃を引き上げ、本土の防衛に回った`, f); }
+}
 function aiThink(st, f) {
   const fa = st.factions[f], D = DIFF[st.diff] || DIFF.normal, M = map(st.J);
   const mine = regionsOf(st, f); if (!mine.length) return;
   const mx = maxTroops(st, f);
   const B = { n: D.acts + (warOf(st, f) ? 2 : 0) };   // この回にできる行動の数（総力戦中は多め）
+  aiExodus(st, f, mine);
+  if (CPU_HOME && cpuT(st).homeProg <= 1) aiHomeDefense(st, f, mine);
   const thr = { '攻め': 0.45, '慎重': 0.6, '守り': 0.7 }[fa.persona] / D.aggr;
-  const wantAtk = fa.troops >= mx * thr;
+  const wantAtk = fa.troops >= mx * thr || fa.exodus > st.t;
   if (wantAtk) aiAttack(st, f, mine, mx, D, B);
   aiMissiles(st, f, mine, B);   // ミサイル基地・防空基地・発射は建設より先に考える（後回しにすると金が建物に消える）
   aiBuild(st, f, mine, B);
@@ -29,22 +81,26 @@ function aiThink(st, f) {
 }
 function aiBuild(st, f, mine, B) {
   const fa = st.factions[f], M = map(st.J);
-  if (fa.saving && mine.some(r => r.silo)) return;   // ミサイルのために貯めている
+  const T = cpuT(st), exo = fa.exodus > st.t, onlyPost = !!(fa.saving && mine.some(r => r.silo));
+  if (onlyPost && T.postUA === 0) return;   // ミサイルのために貯めている（ふつう以上は、攻められている前線の防衛拠点だけは建てる）
+  const underAtk = new Set(); if (T.postUA > 0) for (const a of st.attacks) if (a.def === f && a.att !== f) for (const x of a.fronts) underAtk.add(x.rid);
   for (let k = 0; k < 2 && B.n > 0; k++) {
     let best = null, bv = 0;
     for (const r of mine) {
       if (r.build) continue;
       const p = st.J.provs[r.id];
       const border = M.adj[r.id].some(a => st.regions[a].owner >= 0 && st.regions[a].owner !== f);
+      const fkAdj = exo && landAdj(st, M, r.id).some(x => st.regions[x].owner === FUKAI);   // 新天地を求めているとき、腐海の隣には建てない（飲まれるので）
       const opts = [];
       // 集積ボーナスと大都市の効果を見込んで、まとめて建てる（前線は少し避ける）
       const gain = kind => 1 + clusterOf(st, r.id, kind, 1) + CLUSTER.adj * map(st.J).land[r.id].filter(a => st.regions[a].owner === f && st.regions[a][kind]).length * 0.5;
       const safe = border ? 0.8 : 1;
-      if (r.city < ccapOf(p)) opts.push(['city', (1 + p.credits) * cityPopMul(st, r.id) * gain('city') * safe * (fa.persona === '守り' ? 1 : 1.2) * (warOf(st, f) ? 1.8 : 1)]);   // 総力戦中は兵力（都市）寄り
-      if (r.factory < fcapOf(p)) opts.push(['factory', 3.5 * gain('factory') * safe]);
-      if (r.port < C.portCap && M.coastal[r.id]) opts.push(['port', (M.adj[r.id].some(a => laneType(st, r.id, a) === 2 && st.regions[a].owner >= 0 && st.regions[a].owner !== f) && !r.port ? 2.5 : 1.6) * gain('port') * safe]);
-      if (r.post < C.postCap && border && (fa.persona === '守り' || fa.capital === r.id)) opts.push(['post', (fa.capital === r.id ? 3 : 1.2) / (1 + r.post)]);
-      for (const [kind, v0] of opts) { const c = buildCost(st, f, kind); const v = v0 / c; if (c <= fa.gold && v > bv) { bv = v; best = [r.id, kind]; } }
+      if (onlyPost && !underAtk.has(r.id)) continue;
+      if (r.city < ccapOf(p) && !onlyPost) opts.push(['city', (1 + p.credits) * cityPopMul(st, r.id) * gain('city') * safe * (fa.persona === '守り' ? 1 : 1.2) * (warOf(st, f) ? 1.8 : 1)]);   // 総力戦中は兵力（都市）寄り
+      if (r.factory < fcapOf(p) && !onlyPost) opts.push(['factory', 3.5 * gain('factory') * safe]);
+      if (r.port < C.portCap && M.coastal[r.id] && !onlyPost) opts.push(['port', (M.adj[r.id].some(a => laneType(st, r.id, a) === 2 && st.regions[a].owner >= 0 && st.regions[a].owner !== f) && !r.port ? 2.5 : 1.6) * gain('port') * safe]);
+      if (r.post < C.postCap && border && (fa.persona === '守り' || fa.capital === r.id || (T.postUA > 0 && underAtk.has(r.id)))) opts.push(['post', (fa.capital === r.id ? 3 : 1.2) * (underAtk.has(r.id) ? T.postUA : 1) / (1 + r.post)]);   // むずかしい以上は、どの性格でも前線に建てる。攻められている地域は優先（×4）
+      for (const [kind, v0] of opts) { const c = buildCost(st, f, kind); const v = v0 / c * (fkAdj ? 0.2 : 1); if (c <= fa.gold && v > bv) { bv = v; best = [r.id, kind]; } }
     }
     if (!best) break;
     if (build(st, f, best[0], best[1])) B.n--;
@@ -56,7 +112,7 @@ function aiClaim(st, f, mine, B) {
   const fa = st.factions[f], M = map(st.J);
   for (const r of mine) for (const a of M.adj[r.id]) {
     const w = st.regions[a];
-    if (w.owner === -1 && !w.claim && claimCost(st, a) < fa.troops * 0.3) { if (claim(st, f, a)) { B.n--; return; } }   // 怒り（大海嘯のゲージ）が6割を超えたら腐海は取り返さない
+    if (w.owner === -1 && !w.claim && claimCost(st, a) < fa.troops * (fa.exodus > st.t ? 0.6 : 0.3)) { if (claim(st, f, a)) { B.n--; return; } }   // 怒り（大海嘯のゲージ）が6割を超えたら腐海は取り返さない
   }
 }
 // 腐海戦（v2.19）：隣の腐海へ、1地域ぶんが兵の3割以下なら攻め込む（旧 aiClaim の基準と同じ）。自領が侵食されている腐海を優先。
@@ -70,12 +126,12 @@ function aiFukai(st, f, mine, B) {
   for (const r of mine) for (const b of M.adj[r.id]) {
     if (st.regions[b].owner !== FUKAI || originFor(st, f, b) === null) continue;
     const ex = mineFk.find(a => a.fkG === (st.regions[b].fkG ?? null));
-    if (ex ? !(ex.os >= 1) : mineFk.length >= (st.vs ? 3 : 2)) continue;   // 攻めている腐海は、接戦・劣勢のときだけ兵を足す。新しく攻める腐海は2つまで
+    if (ex ? !(ex.os >= 1) : mineFk.length >= (st.vs || fa.exodus > st.t ? 3 : 2)) continue;   // 攻めている腐海は、接戦・劣勢のときだけ兵を足す。新しく攻める腐海は2つまで
     const v = claimCost(st, b) * ((r.rot || 0) > 0.2 ? 0.5 : 1);
     if (v < bv) { bv = v; best = b; }
   }
   if (best === null) return;
-  const c = claimCost(st, best); if (c > fa.troops * (st.vs ? 0.6 : 0.3)) return;   // VS腐海ではほかにすることがないので、積極的に攻める
+  const c = claimCost(st, best); if (c > fa.troops * (st.vs || fa.exodus > st.t ? 0.6 : 0.3)) return;   // 新天地を求めているときは、腐海の取り返しも強める（3割→6割・攻める腐海は3つまで）   // VS腐海ではほかにすることがないので、積極的に攻める
   const send = st.vs ? Math.min(fa.troops * 0.7, Math.max(c * 3, fa.troops * 0.3)) : Math.min(fa.troops * 0.5, Math.max(c * 2.5, fa.troops * 0.2));
   if (attack(st, f, best, send / Math.max(1, fa.troops))) B.n--;
 }
@@ -86,7 +142,8 @@ function aiAttack(st, f, mine, mx, D, B) {
   const muB = st.mu && !!fa.anc;   // VSムー大陸：ムーは本拠を空にしないよう、予備の兵を残して攻める
   const thr = muB ? 0.6 : { '攻め': 0.45, '慎重': 0.6, '守り': 0.7 }[fa.persona] / D.aggr * (war ? 0.6 : 1);
   const myAtk = st.attacks.filter(a => a.att === f && a.def !== FUKAI);   // 腐海戦は数に入れない（v2.19）
-  if (fa.troops < mx * thr || myAtk.length >= (war ? 4 : late ? 3 : 2)) return;
+  const exo = fa.exodus > st.t, CT = cpuT(st);   // exo：新天地を求めている（腐海に追われている）
+  if ((!exo && fa.troops < mx * thr) || myAtk.length >= (war ? 4 : late || exo ? 3 : 2)) return;
   if (fa.focus != null && (!st.factions[fa.focus] || !st.factions[fa.focus].alive || st.t - (fa.focusT || 0) > 240)) fa.focus = null;   // 集中する相手：倒すか、4分たったら選び直す
   const V = lagView(st, D.delay);                     // 少し前の状況で判断する
   const trp = o => (V.troops[o] ?? st.factions[o].troops);
@@ -98,6 +155,7 @@ function aiAttack(st, f, mine, mx, D, B) {
     if (!st.spectator && o === st.player && st.t < D.grace) continue;   // 開始直後はプレイヤーを狙わない
     nb.set(o, true);
   }
+  if (CPU_HOME && CT.homeProg <= 1 && !exo && fa.homeDef > st.t) for (const o of [...nb.keys()]) if (!(fa.homeFoes || []).includes(o)) nb.delete(o);   // 本土の防衛中は、攻めてきた相手以外を新しく攻めない
   if (!nb.size) return;
   const jt = st.blocs && fa.al >= 0 && st.bt && st.bt[fa.al] ? st.bt[fa.al].f : -1;   // v2.29：同盟の共同の目標（なるべく同じ相手を大勢で攻める）
   // 終盤（案2・3）：弱った国（兵が上限の4割未満）と、首都に手が届く国を優先し、決めた相手に集中する
@@ -114,7 +172,14 @@ function aiAttack(st, f, mine, mx, D, B) {
   if (ex && ex.troops > T * (late || war ? 1.2 : 0.6) + 300) return;   // 終盤は、押し返されても兵を足して攻め続ける
   const send = muB ? fa.troops * 0.3 : war ? fa.troops * 0.65 : fa.troops * ({ '攻め': 0.5, '慎重': 0.38, '守り': 0.3 }[fa.persona] * D.aggr) * (late ? 1.15 : 1);
   // 首都を直接目標にすると（県庁は守り×1.6）かえって決着が遅れたので、攻め口はふつうどおり守りの薄い所から（首都に手が届く相手を選びやすくするだけ）
-  const a = attackFaction(st, f, tgt, Math.min(war ? 0.85 : 0.8, send / fa.troops), null);
+  let frac = Math.min(war ? 0.85 : 0.8, send / fa.troops);
+  if (exo) frac = Math.min(0.85, Math.max(frac, CT.xSend));   // 新天地を求める：予備を残さず、攻めに出す兵を増やす
+  else if (CT.reserve > 0 && !muB) {   // 守りの予備：ふつう0.05・むずかしい0.12・超難0.2（最大兵力に対する割合）。攻められているときは1.3倍。総力戦中は半分
+    const reserve = mx * CT.reserve * (underAttackBy(st, f) ? 1.3 : 1) * (war ? 0.5 : 1);
+    frac = Math.min(frac, Math.max(0, (fa.troops - reserve) / Math.max(1, fa.troops)));
+    if (frac < 0.08) return;
+  }
+  const a = attackFaction(st, f, tgt, frac, null);
   if (a) { B.n--; if ((late || war) && fa.focus !== tgt) { fa.focus = tgt; fa.focusT = st.t; } }
 }
 
@@ -212,6 +277,7 @@ function aiMissiles(st, f, mine, B = { n: 9 }) {
       }
     }
     v += ob * Math.max(1, w);
+    { const K = cpuT(st).samK; if (K > 0 && kind !== 'fukai' && kind !== 'purify') v *= (1 - K) + K * Math.pow(1 - samRate(st, r.owner, MISSILE[kind]), samsInRange(st, r.owner, [r.id]).length); }   // むずかしい以上：相手の防空基地に迎撃されにくい目標を選ぶ（撃てる防空基地の数ぶん、通る確率が下がる）
     if (v > bv && canLaunch(st, f, r.id, kind).ok) { bv = v; best = r.id; }
   }
   if (best !== null && launch(st, f, best, kind)) { B.n--; fa.saving = null; }
