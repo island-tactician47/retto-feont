@@ -9,8 +9,10 @@ function extendAnc(st, want) {
   const J = st.J, o = st.opts || {}, w = ancExtWant(st, want), added = [], names = [];
   const add = (key, name, short, prefs, cap, first, n, nm) => {
     const id = st.factions.length;
-    st.factions.push({ id, key, name, short, group: short, color: null, prefs, capital: cap, alive: true, troops: 0, gold: 300, ai: true, think: rnd() * 2, persona: '攻め', china: null, peak: 0 });
-    for (let i = first; i < first + n; i++) { const r = st.regions[i]; r.owner = id; r.city = J.provs[i].muCity || 0; if (st.rep) st.rep.ev.push(Math.round(st.t * 10) / 10, i, id); }
+    // v2.35：延長戦の古代帝国は、VS人類モードと同じ強さ（国力補正 mul・守り def・初期資金・全地域に防衛拠点3段・最初からある都市・最初の兵力は上限の9割）。同盟（陣営）は組まず、どの国とも条約を結ばない（anc）。プレイヤーとの三つ巴
+    const ak = key === 'wmu' ? 'mu' : 'atl', A = ANC[ak].A, df = st.diff;
+    st.factions.push({ id, key, name, short, group: short, color: null, prefs, capital: cap, alive: true, troops: 0, gold: A.gold, ai: true, think: rnd() * 2, persona: '攻め', china: null, peak: 0, scMul: A.mul[df] ?? A.mul.normal, defMul: A.def[df] ?? A.def.normal, anc: ak });
+    for (let i = first; i < first + n; i++) { const r = st.regions[i]; r.owner = id; r.post = C.postCap; r.city = J.provs[i].muCity || 0; if (st.rep) st.rep.ev.push(Math.round(st.t * 10) / 10, i, id); }
     added.push(id); names.push(nm);
   };
   if (w.mu) add('wmu', 'ムー帝国', 'ムー', [J.mu.pref], J.mu.cap, J.mu.first, J.mu.n, 'ムー大陸');
@@ -24,7 +26,7 @@ function extendAnc(st, want) {
     if (best < 0) best = id % PALETTE.length;
     cnt[best]++; st.factions[id].color = PALETTE[best];
   }
-  for (const id of added) { const f = st.factions[id]; f.mx0 = maxTroops(st, id); f.troops = f.mx0 * 0.5; f.peak = f.start = regionsOf(st, id).length; }
+  for (const id of added) { const f = st.factions[id]; f.mx0 = maxTroops(st, id); f.troops = f.mx0 * 0.9; f.peak = f.start = regionsOf(st, id).length; }
   st.opts = { ...o, muExt: o.muExt || w.mu, atExt: o.atExt || w.atl };
   st.won = st.won || !!(st.over && st.over.win); st.extended = (st.extended || 0) + 1; st.over = null;
   st.activeN = st.regions.filter(r => r.owner !== -2).length; st.ver = (st.ver || 0) + 1;

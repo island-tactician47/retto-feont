@@ -25,7 +25,9 @@ function newGame(J, opts = {}) {
   if (!st.spectator && pi >= 0) { st.player = pi; st.factions[pi].ai = false; }
   else { st.spectator = true; st.player = Math.max(0, st.factions.findIndex(f => f.key === 'p13' || f.key === 'g:関東' || (SC && f.key === scenarioKey(opts.scenario, SC.groups[0])))); }
   assignColors(st);
-  for (const f of st.factions) { f.mx0 = maxTroops(st, f.id); f.troops = f.mx0 * 0.5; f.peak = regionsOf(st, f.id).length; }
+  // v2.35：拡張マップ（範囲でムー・アトランティスを加える）の古代帝国も、VS人類モードと同じ強さ（国力補正・守り・初期資金・全地域に防衛拠点3段）。同盟は組まず、どの国とも条約を結ばない（anc）
+  for (const f of st.factions) if (f.key === 'wmu' || f.key === 'watl') { const ak = f.key === 'wmu' ? 'mu' : 'atl', A = ANC[ak].A; f.scMul = A.mul[st.diff] ?? A.mul.normal; f.defMul = A.def[st.diff] ?? A.def.normal; f.gold = A.gold; f.anc = ak; for (const r of st.regions) if (r.owner === f.id) r.post = C.postCap; }
+  for (const f of st.factions) { f.mx0 = maxTroops(st, f.id); f.troops = f.mx0 * (f.anc ? 0.9 : 0.5); f.peak = regionsOf(st, f.id).length; }
   st.rep = { o0: st.regions.map(r => r.owner), ev: [] };
   st.factions.forEach(f => { f.start = st.regions.filter(r => r.owner === f.id).length; });   // リプレイ用：開始時の持ち主と、持ち主が変わるたびの [時刻, 地域, 新しい持ち主]
   st.items = []; st.elim = []; st.awarded = 0; st.missiles = []; st.nextMis = 1; st.hate = {};

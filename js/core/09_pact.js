@@ -17,7 +17,7 @@ function canPropose(st, f, to) {
   const F = st.factions;
   if (to < 0 || to === f || !F[to] || !F[to].alive) return { ok: false, why: '相手がいない' };
   if (pactOf(st, f, to)) return { ok: false, why: allied(st, f, to) ? '同盟国' : '条約中' };
-  if (st.mu && (F[f].anc || F[to].anc)) return { ok: false, why: '古代帝国は条約を結ばない' };
+  if (F[f].anc || F[to].anc) return { ok: false, why: '古代帝国は条約を結ばない' };   // VSムー・アトランティスと、延長戦で加わった古代帝国
   if (mwRivals(st, f, to)) return { ok: false, why: '冷戦の相手陣営とは条約を結べない' };
   const cd = (st.refused || {})[pk(f, to)];
   if (cd && st.t < cd) return { ok: false, why: `断られたばかり（あと${Math.ceil(cd - st.t)}秒）` };
