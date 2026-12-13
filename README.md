@@ -27,12 +27,13 @@ v2.29 から、正式版（`src/`）と同じ**部品のまま**です（1つの
 PC では、このリポを入れたフォルダ（`src/check.py --write` の書き出し先）を git のクローンにしておく。
 
 ### PC で直すとき
-1. 書き出し先フォルダで `git pull`
-2. `python src/tools/pull_from_pwa.py` で、リポの変更を `src/` に取り込む（`index.html` → `src/game.html`、`css/`・`js/`・`data/` はそのまま）
-3. `src/` を直し、`src/確認.bat`（または `python src/check.py`）で確認
-4. 通ったら `python src/check.py --write` で書き出し、`sw.js` の VERSION を上げる（例：v2.40-1 → v2.40-2）
-5. 書き出し先フォルダで `git add -A`・`git commit`・`git push`
-   - push が断られたら、先に GitHub 側が進んでいる。`git pull` で合わせてから 2. をやり直し、もう一度確認して push
+1. `python src/tools/pull_from_pwa.py` で、GitHub の変更を `src/` に取り込む
+   - `src/` にまだ書き出していない変更があれば、何もせず止まる（先に書き出して commit する）
+   - なければ書き出し先フォルダで `git pull` し、`index.html` → `src/game.html`、`css/`・`js/`・`data/` → `src/` の同じ場所へ戻す
+2. `src/` を直し、`src/確認.bat`（または `python src/check.py`）で確認
+3. 通ったら `python src/check.py --write` で書き出し、`sw.js` の VERSION を上げる（例：v2.40-1 → v2.40-2）
+4. 書き出し先フォルダで `git add -A`・`git commit`・`git push`
+   - push が断られたら、先に GitHub 側が進んでいる。`pull_from_pwa.py` で合わせ、もう一度確認して push
 
 ### リポ（GitHub）で直すとき
 - 直してよいのは `index.html`・`css/`・`js/`・`data/`・`sw.js`。`src/` にしかない部品（`check.py` など）はリポにない
