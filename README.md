@@ -39,7 +39,7 @@ PC では、このリポを入れたフォルダ（`src/check.py --write` の書
 - 直してよいのは `index.html`・`css/`・`js/`・`data/`・`sw.js`。`src/` にしかない部品（`check.py` など）はリポにない
 - ファイルを足したら `index.html` の読み込みと `sw.js` の FILES にも足す
 - `sw.js` の VERSION を上げる
-- `main` へは PR を通して入れる。PC は次の `git pull` と `pull_from_pwa.py` で受け取る
+- `main` へは PR を通して入れる。PC は次の `pull_from_pwa.py` で受け取る
 
 ### 書き出しで消さないもの
 `check.py --write`（`sync_pwa.py`）は、`.git/`・`.gitattributes`・`README.md`・`CHANGELOG.md` を消したり上書きしたりしない。
