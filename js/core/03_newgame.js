@@ -264,6 +264,7 @@ function score(st) {
   pts *= Math.max(1, 1.5 / (1 + used * 0.01));          // 強化を使わないほど上乗せ（全部Lv0で×1.5、下限×1.0）
   pts *= mapMul(st) * factionMul(st, st.player);
   pts *= 1 + ((st.perks || {}).earn || 0) * 0.0125;      // 戦歴ポイント獲得（v1.8：1段階+2.5%）
+  if (st.daily && ((st.over && st.over.win) || st.won)) pts *= Math.min(2, Math.max(1, +st.daily.mul || 1));   // v2.41：今日の挑戦に勝った（js/ui/06_daily.js）
   return Math.round(pts);
 }
 // 同盟の色分け（v2.29）：陣営ごとに色相をそろえ（西側＝青・東側＝赤・第三世界＝緑など）、国ごとに明るさと色相を少しずらす。中立国はグレー系。

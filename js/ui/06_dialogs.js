@@ -77,7 +77,7 @@ function showSetup() {
         <button data-pu="${k}" ${meta.points >= Fr.perkCost(nx) ? '' : 'disabled'}>上限+1（${Fr.perkCost(nx)}pt）</button></div></div>`; }).join('')}</div>`}
     ${setup.spectator ? '' : `<h4>自国の色</h4><div class="chips">${['#5aa9e6', '#e6194b', '#3cb44b', '#ffe119', '#f58231', '#911eb4', '#f032e6', '#46f0f0'].map(c => `<button data-pcol="${c}" style="min-width:34px;background:${c};border:${(setup.playerColor || '#5aa9e6').toLowerCase() === c ? '3px solid #fff' : '1px solid #888'}">&nbsp;</button>`).join('')}<input type="color" id="pcolIn" value="${setup.playerColor || '#5aa9e6'}" style="height:34px;width:46px" title="好きな色"></div><div class="small dim">地図であなたの国を塗る色（近い色はほかの勢力に使いません）。</div>`}
     ${setup.spectator ? '' : `<h4>勢力</h4>${Object.entries(by).map(([g, ds]) => `<div class="small dim" style="margin-top:6px">${esc(g)}</div><div class="chips">${ds.map(d => `<button data-fk="${d.key}" class="${setup.playerKey === d.key ? 'on' : ''}">${esc(d.short)}${setup.spectator ? '' : trophyOf(setup, d.key)}${(() => { const m = facMulFor(d.key); return m != null && !setup.spectator ? `<small> ×${m}</small>` : ''; })()}</button>`).join('')}</div>`).join('')}`}`;
-  const modeSw = window.FRONT_MODE ? `<div class="chips"><button data-mode="jp" class="${J.world ? '' : 'on'}">🗾 日本列島・東アジア</button><button data-mode="world" class="${J.world && !J.space ? 'on' : ''}">🌍 全世界</button><button data-mode="space" class="${J.space ? 'on' : ''}">🚀 太陽系</button></div><div class="small dim">戦歴ポイントと引き継ぎは共通です（切り替えると読み込み直します。途中のゲームは地図ごとに別々に残ります）。</div>` : '';
+  const modeSw = dailyHtml() + (window.FRONT_MODE ? `<div class="chips"><button data-mode="jp" class="${J.world ? '' : 'on'}">🗾 日本列島・東アジア</button><button data-mode="world" class="${J.world && !J.space ? 'on' : ''}">🌍 全世界</button><button data-mode="space" class="${J.space ? 'on' : ''}">🚀 太陽系</button></div><div class="small dim">戦歴ポイントと引き継ぎは共通です（切り替えると読み込み直します。途中のゲームは地図ごとに別々に残ります）。</div>` : '');
   const wm = J.world && J.maps.find(m => m[0] === setup.map), wsc = wm && wm[2].length >= 2 && setup.map !== 'eurasia';   // v2.25：ユーラシアには「開始の配置」の選択はない
   const box = overlay(J.space ? modeSw + `<h2>太陽系フロント</h2>
     <p class="small">遠い未来の太陽系。勢力は星ごとに1つ（地球連邦・火星帝国・水星採掘公社…）。星は公転していて、星どうしの距離（＝兵が着くまでの時間）は刻々と変わります。攻撃に出す割合を決めて、敵の地域をタップするだけ。全プロビの8割を取れば勝ち。</p>
@@ -133,6 +133,7 @@ ${rest()}`,
   box.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { setup.difficulty = b.dataset.d; showSetup(); });
   box.querySelectorAll('[data-sp0]').forEach(b => b.onclick = () => { setup.spectator = b.dataset.sp0 === '1'; showSetup(); });
   box.querySelectorAll('[data-fk]').forEach(b => b.onclick = () => { setup.playerKey = b.dataset.fk; showSetup(); });
+  box.querySelectorAll('[data-daily]').forEach(b => b.onclick = () => { $('#overlay').style.display = 'none'; ovWas = null; startDaily(); renderTop(); });   // v2.41：今日の挑戦（06_daily.js）
 }
 function startNew() {
   resetAuto();
@@ -160,10 +161,10 @@ function showOver(again) {
   overShown = true;
   const f = st.spectator ? null : me();
   const add = f ? (again ? (st.lastAdd || 0) : (st.lastAdd = awardPoints())) : 0;
-  if (!again) st.lastTrophy = giveTrophy();
+  if (!again) st.lastTrophy = [giveTrophy(), dailyMark()].filter(Boolean).join('　');
   overlay(`<h2>${st.over.win ? (st.spectator ? '決着' : '🎉 勝利') : st.over.resign ? '🏳 投了' : '敗北'}</h2><p>${esc(st.over.text)}（${mmss(st.over.t)}）</p>${st.lastTrophy ? `<p><b>${esc(st.lastTrophy)}</b></p>` : ''}${warLine()}
     ${f ? `<p class="small">最大版図：${f.peak}地域・倒した勢力：${(st.elim || []).filter(e => e.by === st.player).length}</p>
-    <p>戦歴ポイント：<b>+${add}</b>（このゲーム ${st.awarded}pt・累計 ${meta.points}pt）<br><span class="small">倍率：難しさ×${Fr.DIFF_PTS[st.diff] || 1}・マップ×${Fr.mapMul(st)}・勢力×${Fr.factionMul(st, st.player)}</span><br><span class="small dim">ポイントは新しいゲームの画面で、強化項目の上限レベルを上げるのに使えます。</span></p>` : ''}`, (st.over.win && Fr.canExtend(st, ancWant()) ? [{ label: '⏩ 延長戦（' + extNames() + 'を追加）', primary: true, fn: startExtension }] : []).concat([{ label: '新しいゲーム', primary: !(st.over.win && Fr.canExtend(st, ancWant())), fn: showSetup }, { label: '盤面を見る' }]).concat(st.rep && st.rep.ev.length ? [{ label: '🎞 リプレイ', fn: () => startReplay(true) }] : []));
+    <p>戦歴ポイント：<b>+${add}</b>（このゲーム ${st.awarded}pt・累計 ${meta.points}pt）<br><span class="small">倍率：難しさ×${Fr.DIFF_PTS[st.diff] || 1}・マップ×${Fr.mapMul(st)}・勢力×${Fr.factionMul(st, st.player)}${st.daily ? `・今日の挑戦×${st.daily.mul}${st.over.win ? '' : '（勝ったときだけ）'}` : ''}</span><br><span class="small dim">ポイントは新しいゲームの画面で、強化項目の上限レベルを上げるのに使えます。</span></p>` : ''}`, (st.over.win && Fr.canExtend(st, ancWant()) ? [{ label: '⏩ 延長戦（' + extNames() + 'を追加）', primary: true, fn: startExtension }] : []).concat([{ label: '新しいゲーム', primary: !(st.over.win && Fr.canExtend(st, ancWant())), fn: showSetup }, { label: '盤面を見る' }]).concat(st.rep && st.rep.ev.length ? [{ label: '🎞 リプレイ', fn: () => startReplay(true) }] : []));
 }
 // リプレイ：記録した持ち主の変化を、8〜20秒に縮めて早送りで流す（地図をタップすると終了）
 let replay = null, autoT = 0;
@@ -238,7 +239,7 @@ function bindCodeIO(hb, after) {
       try {
         const m = JSON.parse(decodeURIComponent(escape(atob(io.querySelector('#mTx').value.trim()))));
         if (typeof m.points !== 'number') throw 0;
-        meta = { points: m.points, perks: m.perks || {}, history: m.history || [], trophies: m.trophies || {}, trophiesExt: m.trophiesExt || {}, extStars: m.extStars || {} };
+        meta = { points: m.points, perks: m.perks || {}, history: m.history || [], trophies: m.trophies || {}, trophiesExt: m.trophiesExt || {}, extStars: m.extStars || {}, daily: m.daily || null };
         saveMeta(); toast('📥 読み込みました'); after();
       } catch (e) { toast('コードが正しくありません'); }
     };

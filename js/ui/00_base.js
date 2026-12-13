@@ -17,7 +17,7 @@ let setup = { map: J.space ? 'space' : J.world ? 'world' : 'all', playerKey: J.s
 const META_KEY = 'retto_front_meta';
 // 旧版の「周回ボーナス」を解放していた場合は、そのポイントを払い戻して新しい強化項目に使えるようにする
 const OLD_ITEM_COST = { troops: 80, gold: 80, capital: 120, harbor: 100, fort: 150, drill: 200, trade: 200 };
-let meta = (() => { try { const m = JSON.parse(localStorage.getItem(META_KEY) || 'null'); if (m) { const r = { points: m.points || 0, perks: m.perks || {}, history: m.history || [], trophies: m.trophies || {}, trophiesExt: m.trophiesExt || {}, extStars: m.extStars || {} }; if (Array.isArray(m.unlocked) && m.unlocked.length) r.points += m.unlocked.reduce((a, k) => a + (OLD_ITEM_COST[k] || 0), 0); return r; } } catch (e) {} return { points: 0, perks: {}, history: [], trophies: {}, trophiesExt: {}, extStars: {} }; })();
+let meta = (() => { try { const m = JSON.parse(localStorage.getItem(META_KEY) || 'null'); if (m) { const r = { points: m.points || 0, perks: m.perks || {}, history: m.history || [], trophies: m.trophies || {}, trophiesExt: m.trophiesExt || {}, extStars: m.extStars || {}, daily: m.daily || null }; if (Array.isArray(m.unlocked) && m.unlocked.length) r.points += m.unlocked.reduce((a, k) => a + (OLD_ITEM_COST[k] || 0), 0); return r; } } catch (e) {} return { points: 0, perks: {}, history: [], trophies: {}, trophiesExt: {}, extStars: {}, daily: null }; })();
 const perkMaxOf = k => meta.perks[k] || 0;
 // 引き継ぎ要素の「選んだレベル」は端末に保存して、日本列島⇔全世界の切り替え（読み込み直し）やアプリの再起動でも保つ
 const PERKSEL_KEY = 'front_perksel';
@@ -90,7 +90,7 @@ function awardPoints() {
   const total = Fr.score(st), add = Math.max(0, total - (st.awarded || 0));
   st.awarded = total; meta.points += add;
   const f = me(), entry = { id: st.gid || (st.gid = Date.now()), date: new Date().toLocaleDateString('ja-JP'), faction: f.short, peak: Math.max(f.peak, Fr.regionsOf(st, f.id).length),
-    result: st.over ? (st.over.win ? '勝利' : '滅亡') : '途中で終了', time: mmss(st.t), points: total, items: Object.entries(st.perks || {}).map(([k, v]) => `${Fr.PERKS[k].name}Lv${v}`), diff: (Fr.DIFF[st.diff] || Fr.DIFF.normal).name, where: whereOf(st.opts || {}, !!st.extended) };
+    result: st.over ? (st.over.win ? '勝利' : '滅亡') : '途中で終了', time: mmss(st.t), points: total, items: Object.entries(st.perks || {}).map(([k, v]) => `${Fr.PERKS[k].name}Lv${v}`), diff: (Fr.DIFF[st.diff] || Fr.DIFF.normal).name, where: whereOf(st.opts || {}, !!st.extended) + (st.daily ? '・📅今日の挑戦' : '') };
   const i = meta.history.findIndex(h => h.id === entry.id); if (i >= 0) meta.history[i] = entry; else meta.history.unshift(entry);
   if (meta.history.length > 50) meta.history.length = 50;
   saveMeta(); return add;
