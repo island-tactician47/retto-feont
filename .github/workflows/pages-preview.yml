@@ -1,0 +1,62 @@
+# 公開用の gh-pages ブランチを組み立てる。
+#   本番   = main の中身       → https://island-tactician47.github.io/retto-feont/
+#   試作版 = loop/improve の中身 → https://island-tactician47.github.io/retto-feont/preview/
+# Pages の公開元を「gh-pages ブランチ / (root)」にすると、この形で公開される。
+# 組み立ての中身は .github/preview/build.sh。
+name: 公開（本番と試作版）
+
+on:
+  push:
+    branches: [main, loop/improve]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gh-pages-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 組み立て用の道具を取得
+        uses: actions/checkout@v4
+        with:
+          path: tool
+          sparse-checkout: .github/preview
+
+      - name: main と loop/improve を取得
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git clone --quiet --depth 1 --branch main "$url" src-main
+          if git ls-remote --exit-code --heads "$url" loop/improve >/dev/null; then
+            git clone --quiet --depth 1 --branch loop/improve "$url" src-preview
+          fi
+
+      - name: 組み立て
+        run: |
+          set -euo pipefail
+          if [ -d src-preview ]; then
+            bash tool/.github/preview/build.sh src-main src-preview site tool/.github/preview
+          else
+            bash tool/.github/preview/build.sh src-main "" site tool/.github/preview
+          fi
+
+      - name: gh-pages に反映
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          cd site
+          git init --quiet -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit --quiet -m "公開: main $(cat .build-main) / 試作版 $(cat .build-preview)"
+          git push --quiet --force "$url" gh-pages
