@@ -163,7 +163,7 @@ function showOver(again) {
   const f = st.spectator ? null : me();
   const add = f ? (again ? (st.lastAdd || 0) : (st.lastAdd = awardPoints())) : 0;
   if (!again) st.lastTrophy = [giveTrophy(), dailyMark()].filter(Boolean).join('　');
-  overlay(`<h2>${st.over.win ? (st.spectator ? '決着' : '🎉 勝利') : st.over.resign ? '🏳 投了' : '敗北'}</h2><p>${esc(st.over.text)}（${mmss(st.over.t)}）</p>${st.lastTrophy ? `<p><b>${esc(st.lastTrophy)}</b></p>` : ''}${warLine()}
+  overlay(`<h2>${st.over.win ? (st.spectator ? '決着' : '🎉 勝利') : st.over.resign ? '🏳 投了' : '敗北'}</h2><p>${esc(st.over.text)}（${mmss(st.over.t)}）</p>${st.lastTrophy ? `<p><b>${esc(st.lastTrophy)}</b></p>` : ''}${overChart()}${warLine()}
     ${f ? `<p class="small">最大版図：${f.peak}地域・倒した勢力：${(st.elim || []).filter(e => e.by === st.player).length}</p>
     <p>戦歴ポイント：<b>+${add}</b>（このゲーム ${st.awarded}pt・累計 ${meta.points}pt）<br><span class="small">倍率：難しさ×${Fr.DIFF_PTS[st.diff] || 1}・マップ×${Fr.mapMul(st)}・勢力×${Fr.factionMul(st, st.player)}${st.daily ? `・今日の挑戦×${st.daily.mul}${st.over.win ? '' : '（勝ったときだけ）'}` : ''}</span><br><span class="small dim">ポイントは新しいゲームの画面で、強化項目の上限レベルを上げるのに使えます。</span></p>` : ''}`, (st.over.win && Fr.canExtend(st, ancWant()) ? [{ label: '⏩ 延長戦（' + extNames() + 'を追加）', primary: true, fn: startExtension }] : []).concat([{ label: '新しいゲーム', primary: !(st.over.win && Fr.canExtend(st, ancWant())), fn: showSetup }, { label: '盤面を見る' }]).concat(st.rep && st.rep.ev.length ? [{ label: '🎞 リプレイ', fn: () => startReplay(true) }] : []));
 }
