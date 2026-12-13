@@ -411,7 +411,6 @@ function drawOver(d) {
     for (const r of st.regions) if (r.claim && st.factions[r.claim.f]) { const c = r.claim; front(Fr.originFor(st, c.f, r.id), r.id, 1 - c.left / (c.total || Math.max(c.left, 1)), st.factions[c.f].color, st.spectator || c.f === st.player, false); }
   }
   ctx.globalAlpha = 1;
-  misDraw();   // 作戦目標の印（v2.42、js/ui/06_mission.js）
 }
 const kfmt = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? Math.round(n / 1000) + 'k' : n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(Math.round(n));
 

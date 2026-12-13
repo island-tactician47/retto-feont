@@ -80,21 +80,19 @@ function renderAtks() {
   const mine = st.attacks.filter(a => a.att === st.player), vs = st.attacks.filter(a => a.def === st.player), ers = erosionList();
   const reqs = (st.requests || []).filter(q => q.to === st.player);
   const mis = (st.missiles || []).filter(m => m.def === st.player || m.owner === st.player);
-  const key = mine.map(a => a.id).join(',') + '|' + vs.map(a => a.id).join(',') + '|' + reqs.map(q => q.from).join(',') + '|' + mis.map(m => m.id).join(',') + '|' + ers.map(e => e.k).join(',') + '|' + misKey();
+  const key = mine.map(a => a.id).join(',') + '|' + vs.map(a => a.id).join(',') + '|' + reqs.map(q => q.from).join(',') + '|' + mis.map(m => m.id).join(',') + '|' + ers.map(e => e.k).join(',');
   if (key === atkKey) {   // 数字だけ更新（ボタンを押している最中に作り直さない）
     mine.concat(vs).forEach(a => { const b = document.querySelector(`[data-at="${a.id}"]`); if (b) b.textContent = kfmt(a.troops); const t = document.querySelector(`[data-tk="${a.id}"]`); if (t) t.textContent = a.taken + '取'; const od = document.querySelector(`[data-od="${a.id}"]`); if (od) { const h = oddsTag(a, a.att !== st.player); if (od._h !== h) { od._h = h; od.innerHTML = h; } } });
     reqs.forEach(q => { const t = document.querySelector(`[data-rq="${q.from}"]`); if (t) t.textContent = Math.ceil(q.until - st.t) + '秒'; });
     mis.forEach(m => { const t = document.querySelector(`[data-ms="${m.id}"]`); if (t) t.textContent = Math.max(0, Math.ceil(m.eta - st.t)) + '秒'; });
-    misTick();
     ers.forEach(e => { const t = document.querySelector(`[data-er="${e.k}"]`); if (t) { const h = erText(e); if (t._h !== h) { t._h = h; t.innerHTML = h; } } });
     return;
   }
   atkKey = key;
-  $('#atks').innerHTML = misRow() + mis.map(m => `<div class="a" style="border-color:${m.def === st.player ? '#7a3a3a' : '#6a5a2a'}"><span class="${m.def === st.player ? 'bad' : ''}">${Fr.MISSILE[m.kind].icon} ${m.def === st.player ? `${esc(st.factions[m.owner].short)}の${Fr.MISSILE[m.kind].name}が${esc(J.provs[m.to].name)}へ接近` : `${Fr.MISSILE[m.kind].name}→${esc(J.provs[m.to].name)}`}</span><b data-ms="${m.id}">${Math.max(0, Math.ceil(m.eta - st.t))}秒</b></div>`).join('') + reqs.map(q => `<div class="a" style="border-color:#3a6a4a"><span>🤝 <b style="color:${st.factions[q.from].color}">${esc(st.factions[q.from].short)}</b>が不可侵条約を申し込んできた</span><span class="dim" data-rq="${q.from}">${Math.ceil(q.until - st.t)}秒</span><button data-ry="${q.from}">受ける</button><button data-rn="${q.from}">断る</button></div>`).join('') +
+  $('#atks').innerHTML = mis.map(m => `<div class="a" style="border-color:${m.def === st.player ? '#7a3a3a' : '#6a5a2a'}"><span class="${m.def === st.player ? 'bad' : ''}">${Fr.MISSILE[m.kind].icon} ${m.def === st.player ? `${esc(st.factions[m.owner].short)}の${Fr.MISSILE[m.kind].name}が${esc(J.provs[m.to].name)}へ接近` : `${Fr.MISSILE[m.kind].name}→${esc(J.provs[m.to].name)}`}</span><b data-ms="${m.id}">${Math.max(0, Math.ceil(m.eta - st.t))}秒</b></div>`).join('') + reqs.map(q => `<div class="a" style="border-color:#3a6a4a"><span>🤝 <b style="color:${st.factions[q.from].color}">${esc(st.factions[q.from].short)}</b>が不可侵条約を申し込んできた</span><span class="dim" data-rq="${q.from}">${Math.ceil(q.until - st.t)}秒</span><button data-ry="${q.from}">受ける</button><button data-rn="${q.from}">断る</button></div>`).join('') +
     mine.map(a => `<div class="a"><span style="color:${atkCol(a)}">⚔→${esc(atkName(a))}</span><b data-at="${a.id}">${kfmt(a.troops)}</b><span class="dim" data-tk="${a.id}">${a.taken}取</span><span data-od="${a.id}">${oddsTag(a, false)}</span><button data-rt="${a.id}">撤退</button></div>`).join('') +
     vs.map(a => `<div class="a" style="border-color:#7a3a3a"><span class="bad">🛡 ${esc(st.factions[a.att].short)}が侵攻中</span><b data-at="${a.id}">${kfmt(a.troops)}</b><span data-od="${a.id}">${oddsTag(a, true)}</span></div>`).join('') +
     ers.map(e => `<div class="a" style="border-color:${e.stop ? '#4a4a7a' : '#5b2a78'}"><span data-er="${e.k}" style="color:${e.stop ? '#cecbf6' : '#c77dff'}">${erText(e)}</span></div>`).join('');
-  misBind();
   document.querySelectorAll('[data-rt]').forEach(b => b.onclick = () => { Fr.retreat(st, +b.dataset.rt); toast('撤退させた（7割が戻る）'); atkKey = ''; renderAtks(); });
   document.querySelectorAll('[data-ry]').forEach(b => b.onclick = () => { Fr.answerRequest(st, +b.dataset.ry, true); toast(`🤝 ${st.factions[+b.dataset.ry].short}と不可侵条約を結んだ（${Math.round(Fr.PACT.dur / 60)}分）`); atkKey = ''; renderAtks(); renderSel(true); renderBoard(); });
   document.querySelectorAll('[data-rn]').forEach(b => b.onclick = () => { Fr.answerRequest(st, +b.dataset.rn, false); atkKey = ''; renderAtks(); });
