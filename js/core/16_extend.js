@@ -167,8 +167,10 @@ function checkOver(st) {
     const n = winCountU(st, me.id), one = unitsAlive(st) === 1;   // v2.29：同盟は陣営ぜんたいで勝つ
     if (one || (n >= winNeed(st, me.id) && fortHeld(st, me.id))) st.over = { win: true, t: st.t, text: one ? (st.J.world ? worldMap(st.J, st.opts)[1].replace(/^\S+ /, '') + 'を統一した' : st.opts.map === 'kanto' ? '関東を統一した' : '全国を統一した') : `全地域の${Math.round(n / st.activeN * 100)}%を手中に収めた` };
   } else {
-    const won = unitsAlive(st) === 1 ? [alive[0]] : alive.filter(f => winCountU(st, f.id) >= winNeed(st, f.id) && fortHeld(st, f.id));
-    const top = won.length ? [won.reduce((a, b) => winCountU(st, b.id) > winCountU(st, a.id) ? b : a)] : null;
+    const wc = new Array(st.factions.length).fill(0); for (const r of st.regions) if (r.owner >= 0 && !barren(r)) wc[r.owner]++;   // v2.46：観戦は全勢力の地域数を1回で数える（winCount と同じ数）
+    const wcu = id => { const fa = st.factions[id]; return !st.blocs || !fa || fa.al < 0 ? wc[id] : winCountU(st, id); };
+    const won = unitsAlive(st) === 1 ? [alive[0]] : alive.filter(f => wcu(f.id) >= winNeed(st, f.id) && fortHeld(st, f.id));
+    const top = won.length ? [won.reduce((a, b) => wcu(b.id) > wcu(a.id) ? b : a)] : null;
     if (top) st.over = { win: true, t: st.t, winner: top[0].id, text: `${unitName(st, top[0].id)}が覇権を握った` };
   }
 }

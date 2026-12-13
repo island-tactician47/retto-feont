@@ -86,6 +86,7 @@ function aiBuild(st, f, mine, B) {
   const underAtk = new Set(); if (T.postUA > 0) for (const a of st.attacks) if (a.def === f && a.att !== f) for (const x of a.fronts) underAtk.add(x.rid);
   for (let k = 0; k < 2 && B.n > 0; k++) {
     let best = null, bv = 0;
+    const cc = {}, costOf = kind => cc[kind] ?? (cc[kind] = buildCost(st, f, kind));   // v2.46：建設費は種類ごとに1回だけ数える（建てるまで変わらない）
     for (const r of mine) {
       if (r.build) continue;
       const p = st.J.provs[r.id];
@@ -100,7 +101,7 @@ function aiBuild(st, f, mine, B) {
       if (r.factory < fcapOf(p) && !onlyPost) opts.push(['factory', 3.5 * gain('factory') * safe]);
       if (r.port < C.portCap && M.coastal[r.id] && !onlyPost) opts.push(['port', (M.adj[r.id].some(a => laneType(st, r.id, a) === 2 && st.regions[a].owner >= 0 && st.regions[a].owner !== f) && !r.port ? 2.5 : 1.6) * gain('port') * safe]);
       if (r.post < C.postCap && border && (fa.persona === '守り' || fa.capital === r.id || (T.postUA > 0 && underAtk.has(r.id)))) opts.push(['post', (fa.capital === r.id ? 3 : 1.2) * (underAtk.has(r.id) ? T.postUA : 1) / (1 + r.post)]);   // むずかしい以上は、どの性格でも前線に建てる。攻められている地域は優先（×4）
-      for (const [kind, v0] of opts) { const c = buildCost(st, f, kind); const v = v0 / c * (fkAdj ? 0.2 : 1); if (c <= fa.gold && v > bv) { bv = v; best = [r.id, kind]; } }
+      for (const [kind, v0] of opts) { const c = costOf(kind); const v = v0 / c * (fkAdj ? 0.2 : 1); if (c <= fa.gold && v > bv) { bv = v; best = [r.id, kind]; } }
     }
     if (!best) break;
     if (build(st, f, best[0], best[1])) B.n--;

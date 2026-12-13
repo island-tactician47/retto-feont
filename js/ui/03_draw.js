@@ -69,8 +69,12 @@ function drawLayerBody() {
   const g = geo(), d = window.devicePixelRatio || 1;
   lctx.setTransform(view.sc * d, 0, 0, view.sc * d, (view.ox + WX * view.sc) * d, view.oy * d);
   const pm = new DOMMatrix().scale(1 / (view.sc * d));
+  // v2.46：画面に入る範囲（地図の座標）。外にある地域・境界線・印は描かない（寄って見ているとき、全世界版の約2000地域を毎回描かずに済む）
+  const SW = layer.width / d, SH = layer.height / d, mg = 4 / view.sc, vx0 = -view.ox / view.sc - WX - mg, vx1 = (SW - view.ox) / view.sc - WX + mg, vy0 = -view.oy / view.sc - mg, vy1 = (SH - view.oy) / view.sc + mg;
+  const vis = id => { const b = g.bb[id]; return b[2] >= vx0 && b[0] <= vx1 && b[3] >= vy0 && b[1] <= vy1; };
+  const onScr = (p, m) => p.x > -m && p.x < SW + m && p.y > -m && p.y < SH + m;
   if (J.space) drawSpaceBg(lctx);
-  for (const pr of J.provs) { const r = st.regions[pr.id]; if (r.owner === -2) continue; if (r.owner >= 0 && patV[r.owner]) { const pt = patternFor(st.factions[r.owner].color, patV[r.owner], d); pt.setTransform(pm); lctx.fillStyle = pt; } else lctx.fillStyle = colorOf(r.owner); lctx.globalAlpha = 0.78; lctx.fill(g.cellPath[pr.id]); const dv = Fr.devOf(r); if (dv > 1e-9 || r.owner === Fr.FUKAI) { lctx.fillStyle = '#000'; lctx.globalAlpha = r.fd != null ? 0.55 * (Fr.fkBand(r.fd) / 5) + (r.owner === Fr.FUKAI && !(r.fd > 0) ? 0.04 : 0) : dv * 0.55; lctx.fill(g.cellPath[pr.id]); } }
+  for (const pr of J.provs) { const r = st.regions[pr.id]; if (r.owner === -2 || !vis(pr.id)) continue; if (r.owner >= 0 && patV[r.owner]) { const pt = patternFor(st.factions[r.owner].color, patV[r.owner], d); pt.setTransform(pm); lctx.fillStyle = pt; } else lctx.fillStyle = colorOf(r.owner); lctx.globalAlpha = 0.78; lctx.fill(g.cellPath[pr.id]); const dv = Fr.devOf(r); if (dv > 1e-9 || r.owner === Fr.FUKAI) { lctx.fillStyle = '#000'; lctx.globalAlpha = r.fd != null ? 0.55 * (Fr.fkBand(r.fd) / 5) + (r.owner === Fr.FUKAI && !(r.fd > 0) ? 0.04 : 0) : dv * 0.55; lctx.fill(g.cellPath[pr.id]); } }
   lctx.globalAlpha = 1;
   // 地域の境（細）と勢力の境（太）
   lctx.lineWidth = 0.6 / view.sc; lctx.strokeStyle = 'rgba(10,20,34,0.35)'; lctx.beginPath();
@@ -79,6 +83,7 @@ function drawLayerBody() {
   if (st.blocs && P >= 0 && st.factions[P].al >= 0) for (const x of st.factions) if (x.al === st.factions[P].al && x.id !== P) pacted.add(x.id);   // v2.29：同盟国も条約と同じ線で
   const feOn = FE0 >= 0 && st.regions[FE0].owner !== -2;
   for (const s of g.segs) {
+    if ((s.x1 < vx0 && s.x2 < vx0) || (s.x1 > vx1 && s.x2 > vx1) || (s.y1 < vy0 && s.y2 < vy0) || (s.y1 > vy1 && s.y2 > vy1)) continue;   // 画面の外の線
     const oa = st.regions[s.a].owner; let ob = s.b >= 0 ? st.regions[s.b].owner : -3;
     if (s.nb != null && st.regions[s.nb].owner !== -2) ob = st.regions[s.nb].owner;   // 極東と向かいの地域
     if (oa === -2 && (ob === -2 || ob === -3)) continue;
@@ -96,7 +101,7 @@ function drawLayerBody() {
   if (view.sc > 0.38 && !replay) {
     lctx.font = `${Math.round(Math.min(13, 9 + view.sc * 3))}px sans-serif`; lctx.textAlign = 'center'; lctx.textBaseline = 'middle';
     for (const pr of J.provs) {
-      const r = st.regions[pr.id]; if (r.owner < 0) continue;
+      const r = st.regions[pr.id]; if (r.owner < 0 || !onScr(W2S(pr.x, pr.y), 80)) continue;
       const items = [];
       if (r.city) items.push('🏙' + (r.city > 1 ? r.city : ''));
       if (r.factory) items.push('🏭' + (r.factory > 1 ? r.factory : ''));
@@ -114,12 +119,12 @@ function drawLayerBody() {
   drawRivers(lctx);
   drawLanes(lctx);
   if (replay) return;
-  drawMountains(lctx);   // リプレイ中は建物・県庁・都市の印を出さない（最後の状態のものなので）
-  drawCityMarks(lctx);
+  drawMountains(lctx, onScr);   // リプレイ中は建物・県庁・都市の印を出さない（最後の状態のものなので）
+  drawCityMarks(lctx, onScr);
   // 県庁
   for (const f of st.factions) {
     if (!f.alive || st.regions[f.capital].owner !== f.id) continue;
-    const p = W2S(J.provs[f.capital].x, J.provs[f.capital].y);
+    const p = W2S(J.provs[f.capital].x, J.provs[f.capital].y); if (!onScr(p, 20)) continue;
     lctx.fillStyle = '#fff'; lctx.strokeStyle = '#0a1422'; lctx.lineWidth = 1.2; star(lctx, p.x, p.y, 4.5); lctx.fill(); lctx.stroke();
   }
 }
@@ -165,13 +170,13 @@ function drawRivers(c) {
   c.restore();
 }
 // 山岳の地域に小さな山の印（寄って見たときだけ）
-function drawMountains(c) {
+function drawMountains(c, onScr = () => true) {
   if (view.sc < 0.38) return;
   c.save(); c.fillStyle = 'rgba(230,236,245,0.75)'; c.strokeStyle = 'rgba(8,12,20,0.7)'; c.lineWidth = 1;
   const s = Math.min(6, 3 + view.sc * 2);
   for (const pr of J.provs) {
     if (st.regions[pr.id].owner === -2 || !Fr.terrainOf(st, pr.id).mountain) continue;
-    const p = W2S(pr.x, pr.y), x = p.x + s * 2.2, y = p.y - s * 1.6;
+    const p = W2S(pr.x, pr.y); if (!onScr(p, 30)) continue; const x = p.x + s * 2.2, y = p.y - s * 1.6;
     c.beginPath(); c.moveTo(x - s, y + s * 0.6); c.lineTo(x - s * 0.3, y - s * 0.6); c.lineTo(x + s * 0.1, y); c.lineTo(x + s * 0.5, y - s * 0.4); c.lineTo(x + s, y + s * 0.6); c.closePath(); c.fill(); c.stroke();
   }
   c.restore();
@@ -192,11 +197,11 @@ function drawLanes(c) {
   }
   c.restore();
 }
-function drawCityMarks(c) {
+function drawCityMarks(c, onScr = () => true) {
   if (view.sc < 0.4) return;   // 引きで見ているときは出さない
   const R = Math.min(7, 3.2 + view.sc * 2.2);
   for (const pr of J.provs) {
-    const r = st.regions[pr.id]; if (r.owner === -2) continue;
+    const r = st.regions[pr.id]; if (r.owner === -2 || !onScr(W2S(pr.x, pr.y), 30)) continue;
     const t = cityTier(pr.id), hurt = r.scar != null && r.scar < 1, t0 = tierOf(pr.pop);
     if (!t && !(hurt && t0)) continue;
     const isCap = st.factions.some(f => f.alive && f.capital === pr.id && r.owner === f.id);
@@ -269,14 +274,18 @@ let miniDown = false;
 mini.addEventListener('pointerdown', e => { miniDown = true; mini.setPointerCapture(e.pointerId); miniGo(e); e.stopPropagation(); });
 mini.addEventListener('pointermove', e => { if (miniDown) miniGo(e); });
 mini.addEventListener('pointerup', () => { miniDown = false; }); mini.addEventListener('pointercancel', () => { miniDown = false; });
+const LAYER_GAP = 200;
+let layerVKey = '', layerSt = null, layerT = 0;
 function draw() {
   updateSpacePose();
   if (followSel) followStep();
   normView();
   drawMini();
   const d = window.devicePixelRatio || 1;
-  const key = [st.ver, J.space ? poseVer : '', view.sc.toFixed(4), Math.round(view.ox), Math.round(view.oy), cv.width, cv.height].join('|');
-  if (key !== layerKey) { drawLayer(); layerKey = key; }
+  // v2.46：地図の下地（地域の色・境界・建物）は、見る位置が変わったときはすぐ、地域が取られただけのとき（st.ver）は0.2秒に1回まで描き直す。
+  //   全世界版は地域が毎秒10〜20回以上取られ、そのたびに約2000地域を描き直していた（スマホが熱くなる一番の原因）。攻撃の輪・矢印・名前は今まで通り毎回描く。リプレイ中は今まで通り
+  const vkey = [J.space ? poseVer : '', view.sc.toFixed(4), Math.round(view.ox), Math.round(view.oy), cv.width, cv.height].join('|'), key = st.ver + '|' + vkey, now = performance.now();
+  if (key !== layerKey && (layerKey === '' || vkey !== layerVKey || layerSt !== st || replay || now - layerT >= LAYER_GAP)) { drawLayer(); layerKey = key; layerVKey = vkey; layerSt = st; layerT = now; }
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(layer, 0, 0);
   ctx.setTransform(d, 0, 0, d, 0, 0);
   st.booms = (st.booms || []).filter(b => st.t - b.t < 2);
@@ -337,7 +346,9 @@ function drawOver(d) {
   if (sel !== null && st.regions[sel]) { ctx.save(); ctx.setTransform(view.sc * d, 0, 0, view.sc * d, (view.ox + WX * view.sc) * d, view.oy * d); ctx.lineWidth = 2.5 / view.sc; ctx.strokeStyle = '#ffe08a'; ctx.stroke(geo().cellPath[sel]); ctx.restore(); }
   // 勢力名と兵力
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const SW = cv.width / d, SH = cv.height / d, onScr = (p, m) => p.x > -m && p.x < SW + m && p.y > -m && p.y < SH + m;   // v2.46：画面の外の名前・輪は描かない
   for (const L of labels()) {
+    if (!onScr(W2S(L.x, L.y), 320)) continue;
     const f = L.fk ? { short: '🍄' + Fr.fkNameOf(st, L.rid) } : st.factions[L.o], p = W2S(L.x, L.y);
     const fs = Math.max(9, Math.min(26, (6 + Math.sqrt(L.n) * 2.2) * Math.min(1.6, Math.max(0.55, view.sc * 1.2))));
     if (fs < 9.5 && L.n < 3) continue;
@@ -373,8 +384,9 @@ function drawOver(d) {
     // 関東（市区町村の地域）は1地域が小さいので、輪が地域の画面上の大きさ（面積から出した半径）を超えないよう縮める。ほかのマップは今まで通り
     const pv = J.provs[rid], rpx = pv.fine ? Math.sqrt(Math.max(1, pv.area) / Math.PI) / (J.kmPerPx || 1.13) * view.sc : Infinity;
     const K = Math.min(uk(), pv.fine ? Math.max(0.28, rpx * 0.85 / 12) : Infinity), lw = Math.max(pv.fine ? 0.35 : 0.6, Math.min(1, K)), AR = (mineAtk ? 12 : 8) * K;
-    ctx.globalAlpha = mineAtk ? 1 : 0.55;
     const q = W2S(nearX(J.provs[from ?? rid].x, J.provs[rid].x), J.provs[rid].y);
+    { const p0 = from != null ? W2S(J.provs[from].x, J.provs[from].y) : q, m = AR + 24; if (Math.max(p0.x, q.x) < -m || Math.min(p0.x, q.x) > SW + m || Math.max(p0.y, q.y) < -m || Math.min(p0.y, q.y) > SH + m) return; }   // v2.46：矢印も輪も画面の外
+    ctx.globalAlpha = mineAtk ? 1 : 0.55;
     if (from != null) {
       const p = W2S(J.provs[from].x, J.provs[from].y), dx = q.x - p.x, dy = q.y - p.y, L = Math.hypot(dx, dy) || 1, ex = q.x - dx / L * AR, ey = q.y - dy / L * AR;   // 矢印は輪の手前で止める
       ctx.strokeStyle = 'rgba(8,12,20,0.7)'; ctx.lineWidth = 4.5 * lw; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(ex, ey); ctx.stroke();

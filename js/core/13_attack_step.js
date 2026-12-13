@@ -27,14 +27,14 @@ function nextTarget(st, a, last, excl) {
     if (v < bv) { bv = v; best = rid; }
   };
   if (last !== null) for (const n of M.adj[last]) consider(n, true);   // 取ったばかりの地域を足場に、その隣から
-  if (best === null) for (const r of st.regions) if (isAtkT(st, a, r.id) && M.adj[r.id].some(x => st.regions[x].owner === a.att)) consider(r.id, false);   // なければ、自領に接するところから（腐海戦は、その腐海の飛び地も含む）
+  if (best === null) for (const r of (fk || !SZC ? st.regions : regsOf(st, a.def))) if (isAtkT(st, a, r.id) && M.adj[r.id].some(x => st.regions[x].owner === a.att)) consider(r.id, false);   // v2.46：攻撃の進行中は、相手の地域の一覧（同じ並び）だけを見る   // なければ、自領に接するところから（腐海戦は、その腐海の飛び地も含む）
   return best;
 }
 function capture(st, rid, f) {
   const r = st.regions[rid], old = r.owner, F = st.factions;
   if (st.cnt) { if (old >= 0) st.cnt[old]--; st.cnt[f]++; }
   if (st.mu && old >= 0 && st.factions[old].anc && f >= 0 && !st.factions[f].anc) st.ancLast = f;   // ムー大陸：最後にムーの地域を取った国（沈めた国）
-  r.owner = f; r.build = null; r.exo = false; st.ver = (st.ver || 0) + 1;   // exo：最初から本土と陸続きでない飛び地（v2.25）。取られたら外れる
+  r.owner = f; r.build = null; r.exo = false; st.ver = (st.ver || 0) + 1; if (SZC) SZC.clear();   // exo：最初から本土と陸続きでない飛び地（v2.25）。取られたら外れる
   if (f === -1 && st.attacks) burntPrio(st, rid);   // v2.20：攻めていた地域が焼け野原になったら、攻撃軍が優先して取りにいく
   if (st.rep) st.rep.ev.push(Math.round(st.t * 10) / 10, rid, f);
   if (r.post) r.post--;   // 要塞は取られると1段壊れ、残りは取った側のものになる
@@ -92,11 +92,16 @@ function multiFront(st, a) {
   }
   return 1 + Math.min(MF_MAX, MF_ADD * Math.max(0, n - 1));
 }
-function stepAttacks(st, dt) {
+function stepAttacks(st, dt) {   // v2.46：地域数の控え（sizeSum）を、この中だけ使う
+  SZC = new Map(); OL.delete(st);
+  try { stepAttacks0(st, dt); } finally { SZC = null; }
+}
+function stepAttacks0(st, dt) {
   const J = st.J, F = st.factions;
   // 攻め合い：互いへの攻撃は、まず兵どうしで相殺する（残った方だけが進む）
+  const byPair = new Map(); for (const x of st.attacks) { const k = x.att + ',' + x.def; const l = byPair.get(k); if (l) l.push(x); else byPair.set(k, [x]); }   // v2.46：向きごとの攻撃の一覧（並びは st.attacks と同じ）
   for (const a of st.attacks) {
-    const b = st.attacks.find(x => x.att === a.def && x.def === a.att && x.troops > 0);
+    const b = (byPair.get(a.def + ',' + a.att) || []).find(x => x.troops > 0);
     if (b && a.troops > 0) { const m = Math.min(a.troops, b.troops); a.troops -= m; b.troops -= m; }
   }
   for (const a of st.attacks.slice()) {
@@ -142,6 +147,14 @@ function stepAttacks(st, dt) {
     frontOdds(a);
   }
 }
+// v2.46：勢力ごとの地域の一覧を、地域を1回なめて作る（regionsOf と同じ並び）。包囲・孤立の判定の中だけで使い、st.ver が変わったら（地域が取られたら）作り直す
+const OL = new WeakMap();   // 保存（JSON）に入らないよう、st の外に持つ
+function ownerLists(st) {
+  const c = OL.get(st); if (c && c.v === st.ver) return c.m;
+  const m = new Map(); for (const r of st.regions) { let a = m.get(r.owner); if (!a) m.set(r.owner, a = []); a.push(r); }
+  OL.set(st, { v: st.ver, m }); return m;
+}
+const regsOf = (st, f) => ownerLists(st).get(f) || [];
 // 地域の集合を、つながったかたまりに分ける（大きい順）
 function compsOf(st, ids) {
   const M = map(st.J), mine = new Set(ids), seen = new Set(), out = [];
@@ -155,10 +168,10 @@ function compsOf(st, ids) {
 }
 // 包囲：県庁のあるかたまりとも、いちばん大きいかたまりともつながっていない飛び地が、1つの勢力に完全に囲まれたら、その勢力のものになる
 function stepEnclosure(st) {
-  const M = map(st.J);
+  const M = map(st.J); OL.delete(st);   // 一覧は毎回ここで作り直す（この中では地域が取られると st.ver が変わる）
   for (const f of st.factions) {
     if (!f.alive) continue;
-    const ids = regionsOf(st, f.id).map(r => r.id), mine = new Set(ids);
+    const ids = regsOf(st, f.id).map(r => r.id), mine = new Set(ids);
     const comps = compsOf(st, ids);
     for (let ci = 1; ci < comps.length; ci++) {   // 0番目（いちばん大きいかたまり）は包囲で降らない
       const comp = comps[ci];
@@ -186,10 +199,10 @@ function landmassSize(M, v) {   // 陸続き（海峡・航路を除く）の地
   return lm[v];
 }
 function stepIsolated(st) {
-  const M = map(st.J), seen = st.iso = st.iso || {}, now = new Set();
+  OL.delete(st); const M = map(st.J), seen = st.iso = st.iso || {}, now = new Set();
   for (const f of st.factions) {
     if (!f.alive || f.id === st.player && !st.spectator) continue;
-    const ids = regionsOf(st, f.id).map(r => r.id); if (!ids.length) continue;
+    const ids = regsOf(st, f.id).map(r => r.id); if (!ids.length) continue;
     for (const comp of compsOf(st, ids)) {
       if (comp.length > ISO.max || landmassSize(M, comp[0]) < ISO.island) continue;   // 島はそのまま残す
       const mine = new Set(comp); let iso = true;

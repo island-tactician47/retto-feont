@@ -2,7 +2,7 @@
 'use strict';
 /* ---- ループ ---- */
 function renderAll(force) { renderTop(); renderBoard(); renderRatio(); renderAtks(); renderSel(force); }
-let last = performance.now(), acc = 0, uiT = 0, saveT = 0, pressT = 0;
+let last = performance.now(), acc = 0, uiT = 0, saveT = 0, pressT = 0, idleVs = '', idleT = 0, idleSt = null;
 // 画面の部品を押している間は、定期の作り直しを止める（指を離す前にボタンが差し替わってタップが消えるのを防ぐ）
 document.addEventListener('pointerdown', e => { if (e.target !== cv) pressT = performance.now(); }, true);
 const unpress = () => setTimeout(() => { pressT = 0; }, 80);
@@ -35,7 +35,10 @@ function loop(now) {
   { const ba = $('#bAuto'); if (ba) ba.classList.toggle('on', !!autoSet.keep); }
   { const cr = canReplay(), br = $('#bRep'), mr = $('#mReplay'), mo = $('#mResult'); if (br) br.style.display = cr ? '' : 'none'; if (mr) mr.style.display = cr ? '' : 'none'; if (mo) mo.style.display = st && st.over ? '' : 'none'; }   // 終わったら、上のバーにリプレイのボタンを出す（v2.25）
   if (st) {
-    draw(); pumpNews();
+    // v2.46：一時停止中・終わった後（リプレイ以外）は、見る位置も選択も変わっていなければ0.1秒に1回だけ描く（止まっている間も毎秒60回描いていた）
+    const vs = view.sc + ',' + view.ox + ',' + view.oy + ',' + sel + ',' + cv.width + ',' + cv.height + ',' + st.ver;
+    if (!((paused || st.over) && !replay && st === idleSt && vs === idleVs && now - idleT < 100)) { draw(); idleVs = vs; idleT = now; idleSt = st; }
+    pumpNews();
     uiT += dt; if (uiT > 0.25 && !(pressT && now - pressT < 2500)) { uiT = 0; renderTop(); renderBoard(); renderAtks(); renderRatioVal(); renderSel(); }
     saveT += dt; if (saveT > 15) { saveT = 0; save(); }
     if (st.over && !overShown) showOver();
