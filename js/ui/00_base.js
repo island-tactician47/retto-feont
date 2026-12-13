@@ -12,7 +12,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 const isNarrow = () => window.innerWidth <= 820;
 let st = null, sel = null, ratio = 0.3, speed = 1, paused = false;
 const view = { ox: 0, oy: 0, sc: 1 };
-let setup = { map: J.space ? 'space' : J.world ? 'world' : 'all', playerKey: J.space ? 'wEAR' : J.world ? 'wJPN' : 'p13', korea: false, sakhalin: false, china: false, difficulty: 'normal', spectator: false, noPact: false, perks: {} };
+let setup = { map: J.space ? 'space' : J.world ? 'world' : 'all', playerKey: J.space ? 'wEAR' : J.world ? 'wJPN' : 'p13', korea: false, sakhalin: false, china: false, taiwan: false, difficulty: 'normal', spectator: false, noPact: false, perks: {} };
 // 引き継ぎ：戦歴ポイントと解放した周回ボーナス、戦歴
 const META_KEY = 'retto_front_meta';
 // 旧版の「周回ボーナス」を解放していた場合は、そのポイントを払い戻して新しい強化項目に使えるようにする
@@ -45,7 +45,7 @@ function whereOf(o, ext) {
   } else {
     parts.push(o.map === 'kanto' ? '関東' : o.map === 'region' ? '地方区分' : '全国');
     if (o.scenario && (o.map || 'all') === 'all' && Fr.SCENARIOS[o.scenario]) parts.push(Fr.SCENARIOS[o.scenario].name);
-    else { const a = [o.sakhalin ? '樺太' : '', o.korea ? '朝鮮' : '', o.china ? '中国' : ''].filter(Boolean); if (a.length) parts[0] += '＋' + a.join('＋'); }
+    else { const a = [o.sakhalin ? '樺太' : '', o.korea ? '朝鮮' : '', o.china ? '中国' : '', o.taiwan ? '台湾' : ''].filter(Boolean); if (a.length) parts[0] += '＋' + a.join('＋'); }
   }
   if (ext) parts.push('延長戦');
   return parts.join('・');
@@ -67,7 +67,7 @@ function giveTrophy() {
   if (st.extended && r >= 0 && (meta.extStars[mk] == null || meta.extStars[mk] < r)) { meta.extStars[mk] = r; msg += (msg ? '　' : '') + `★ 延長戦を${Fr.DIFF[st.diff].name}でクリア`; }
   saveMeta(); return msg;
 }
-const mapMulOf = () => J.space ? Fr.WORLD_MAPMUL.world + 1 : J.world ? (Fr.WORLD_MAPMUL[setup.map] || 1) : setup.map === 'kanto' || setup.map === 'region' ? 0.5 : setup.china ? 1.5 : setup.korea && setup.sakhalin ? 1.25 : setup.korea ? 1.2 : setup.sakhalin ? 1.1 : 1;
+const mapMulOf = () => J.space ? Fr.WORLD_MAPMUL.world + 1 : J.world ? (Fr.WORLD_MAPMUL[setup.map] || 1) : setup.map === 'kanto' || setup.map === 'region' ? 0.5 : Math.round(((setup.china ? 1.5 : setup.korea && setup.sakhalin ? 1.25 : setup.korea ? 1.2 : setup.sakhalin ? 1.1 : 1) + (setup.taiwan ? 0.1 : 0)) * 100) / 100;   // v2.43：台湾は＋0.1
 const facMulCache = {};
 function facMulFor(key) {
   const k = (setup.map === 'kanto' ? 'k:' : setup.map === 'region' ? 'r:' : '') + key;

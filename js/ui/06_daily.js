@@ -56,7 +56,7 @@ function dailyHtml() {
 }
 function startDaily() {
   const d = dailyPick(); if (!d) return;
-  Object.assign(setup, { map: d.map, scenario: '', korea: false, sakhalin: false, china: false, vsFukai: false, mwar: false, mu: false, atl: false, muExt: false, atExt: false, spectator: false, playerKey: d.fkey, difficulty: d.twist === 'hard' ? 'hard' : 'normal', noPact: d.twist === 'np' });
+  Object.assign(setup, { map: d.map, scenario: '', korea: false, sakhalin: false, china: false, taiwan: false, vsFukai: false, mwar: false, mu: false, atl: false, muExt: false, atExt: false, spectator: false, playerKey: d.fkey, difficulty: d.twist === 'hard' ? 'hard' : 'normal', noPact: d.twist === 'np' });
   startNew();
   if (st && !st.spectator && st.factions[st.player].key === d.fkey && !dailyDone()) { st.daily = { key: d.key, mul: DAILY_MUL }; toast(`📅 今日の挑戦：${d.short}で勝てば戦歴ポイント×${DAILY_MUL}。右上の「▶ 開始」で始まります`); }
 }

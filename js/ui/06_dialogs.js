@@ -54,7 +54,7 @@ function showSetup() {
   if (!J.world || J.space) { setup.mwar = false; setup.mu = false; setup.atl = false; }   // ミサイル合戦・ムー・アトランティスは全世界版だけ
   const worldOnly = !!J.world && !J.space && (setup.mwar || setup.mu || setup.atl);   // この3つのモードでは、マップは「全世界」だけ
   if (worldOnly) setup.map = 'world';
-  if (setup.map !== 'all' || setup.scenario) { setup.korea = false; setup.sakhalin = false; setup.china = false; }
+  if (setup.map !== 'all' || setup.scenario) { setup.korea = false; setup.sakhalin = false; setup.china = false; setup.taiwan = false; }
   if (!J.world || setup.map !== 'world' || setup.scenario || setup.vsFukai || setup.mwar || setup.mu || setup.atl) { setup.muExt = false; setup.atExt = false; }
   if (!muUnlocked()) setup.muExt = false;
   if (!atlUnlocked()) setup.atExt = false;
@@ -106,8 +106,9 @@ function showSetup() {
     <h4>範囲（追加する地域）</h4><div class="chips">
       <button data-o="sakhalin" class="${setup.sakhalin ? 'on' : ''}" ${setup.map === 'all' && !SC ? '' : 'disabled'}>🧊 樺太・千島</button>
       <button data-o="korea" class="${setup.korea ? 'on' : ''}" ${setup.map === 'all' && !SC ? '' : 'disabled'}>🌏 朝鮮半島</button>
-      <button data-o="china" class="${setup.china ? 'on' : ''}" ${setup.map === 'all' && !SC ? '' : 'disabled'}>🐉 中国・台湾・極東ロシア（重い）</button></div>
-    <div class="small dim">${SC ? 'シナリオでは範囲の追加はできません（勝った後の延長戦で加わります）。' : setup.map === 'all' ? '樺太・千島はロシアの領土に、朝鮮半島は韓国17＋北朝鮮、中国は省ごと＋台湾・香港の33勢力が加わります。' : '範囲の追加は「🗾 全国」のときだけ選べます。'}</div>
+      <button data-o="china" class="${setup.china ? 'on' : ''}" ${setup.map === 'all' && !SC ? '' : 'disabled'}>🐉 中国・極東ロシア（重い）</button>
+      <button data-o="taiwan" class="${setup.taiwan ? 'on' : ''}" ${setup.map === 'all' && !SC ? '' : 'disabled'}>🏝 台湾（県市ごと）</button></div>
+    <div class="small dim">${SC ? 'シナリオでは範囲の追加はできません（勝った後の延長戦で加わります）。' : setup.map === 'all' ? '樺太・千島はロシアの領土に、朝鮮半島は韓国17＋北朝鮮、中国は省ごと＋香港の32勢力、台湾は22県市（40地域）が加わります。' : '範囲の追加は「🗾 全国」のときだけ選べます。'}</div>
 ${rest()}`,
     [{ label: '始める', primary: true, fn: startNew }].concat(st && !st.over ? [{ label: '続ける' }] : [], [{ label: '🔁 引き継ぎコード', fn: () => showCode(showSetup) }]));
   box.scrollTop = keepScroll;
@@ -211,7 +212,7 @@ function stopReplay() {
   replay = null; st.ver++; $('#rp').style.display = 'none';
   if (st.over && reopen) showOver(true);
 }
-function extNames() { if (J.world) { const w = ancWant(), o = st.opts || {}; return [w.mu && !o.muExt && 'ムー大陸', w.atl && !o.atExt && 'アトランティス'].filter(Boolean).join('と'); } const o = st.opts || {}; return [!o.sakhalin && '樺太・千島', !o.korea && '朝鮮半島', !o.china && '極東ロシア・中国・台湾'].filter(Boolean).join('・'); }
+function extNames() { if (J.world) { const w = ancWant(), o = st.opts || {}; return [w.mu && !o.muExt && 'ムー大陸', w.atl && !o.atExt && 'アトランティス'].filter(Boolean).join('と'); } const o = st.opts || {}; return [!o.sakhalin && '樺太・千島', !o.korea && '朝鮮半島', !o.china && '極東ロシア・中国', !Fr.twHave(st) && '台湾'].filter(Boolean).join('・'); }
 function startExtension() {
   const r = Fr.extendGame(st, ancWant()); if (!r) return; st.extPending = true;
   sel = null; paused = true; overShown = false; atkKey = ''; selKey = '';

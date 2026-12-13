@@ -225,11 +225,12 @@ function mapMul(st) {
   if (st.J.world) return WORLD_MAPMUL[o.map || 'world'] || 1;
   if (o.map === 'kanto') return 0.5;
   if (o.map === 'region') return 0.5;
-  if (o.china) return 1.5;
-  if (o.korea && o.sakhalin) return 1.25;
-  if (o.korea) return 1.2;
-  if (o.sakhalin) return 1.1;
-  return 1;
+  const tw = o.taiwan ? 0.1 : 0, r = x => Math.round((x + tw) * 100) / 100;   // v2.43：台湾（県市ごと、40地域）を最初から入れると＋0.1
+  if (o.china) return r(1.5);
+  if (o.korea && o.sakhalin) return r(1.25);
+  if (o.korea) return r(1.2);
+  if (o.sakhalin) return r(1.1);
+  return r(1);
 }
 function factionMul(st, f) {
   if (st.J.space) {   // 太陽系：開始時の戦力（mx0＝perk を掛ける前）の中央値を1として、戦力に反比例（弱いほど高い）。陣営モードは 連合:革命:同盟＝5:4:1 なので 0.8・1・4
