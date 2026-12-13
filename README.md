@@ -1,6 +1,8 @@
 # 列島フロント（iPhoneオフライン版 / GitHub Pages用）
 
-v2.29 から、正式版（`src/`）と同じ**部品のまま**です（1つの html にはまとめません）。このフォルダは `src/` の複製で、手では直しません（`python src/tools/sync_pwa.py`、または `python src/check.py --write` でそろえる）。
+v2.29 から、正式版（`src/`）と同じ**部品のまま**です（1つの html にはまとめません）。
+
+このリポジトリと PC の `src/` は**双方向で同期**します。リポ側（GitHub 上の PR）でも、PC 側（`src/`）でも直してよく、git を通して両方をそろえます（手順は下の「双方向同期」）。
 
 ## 中身
 - `index.html`（ゲームの画面。`src/game.html` と同じ）・`css/`・`js/`・`data/`・`manifest.json`・`sw.js`・`icon-180.png`
@@ -21,8 +23,25 @@ v2.29 から、正式版（`src/`）と同じ**部品のまま**です（1つの
 旧ページ（単一html版・artifact版）で「📤 引き継ぎコードを書き出す」→ コピー →
 新しいホーム画面版で「📥 コードから読み込む」に貼り付け。
 
-## 更新するとき
-1. `src/` を直したら `src/確認.bat`（または `python src/check.py`）で確認し、通ったら `python src/check.py --write` で、このフォルダを src と同じにする
-2. `sw.js` の VERSION を書き換える（例：v2.29-1 → v2.29-2）
-3. このフォルダの中身を push
-4. iPhoneでアプリを2回開き直すと新版になる（1回目で裏取得、2回目で反映）
+## 双方向同期
+PC では、このリポを入れたフォルダ（`src/check.py --write` の書き出し先）を git のクローンにしておく。
+
+### PC で直すとき
+1. 書き出し先フォルダで `git pull`
+2. `python src/tools/pull_from_pwa.py` で、リポの変更を `src/` に取り込む（`index.html` → `src/game.html`、`css/`・`js/`・`data/` はそのまま）
+3. `src/` を直し、`src/確認.bat`（または `python src/check.py`）で確認
+4. 通ったら `python src/check.py --write` で書き出し、`sw.js` の VERSION を上げる（例：v2.40-1 → v2.40-2）
+5. 書き出し先フォルダで `git add -A`・`git commit`・`git push`
+   - push が断られたら、先に GitHub 側が進んでいる。`git pull` で合わせてから 2. をやり直し、もう一度確認して push
+
+### リポ（GitHub）で直すとき
+- 直してよいのは `index.html`・`css/`・`js/`・`data/`・`sw.js`。`src/` にしかない部品（`check.py` など）はリポにない
+- ファイルを足したら `index.html` の読み込みと `sw.js` の FILES にも足す
+- `sw.js` の VERSION を上げる
+- `main` へは PR を通して入れる。PC は次の `git pull` と `pull_from_pwa.py` で受け取る
+
+### 書き出しで消さないもの
+`check.py --write`（`sync_pwa.py`）は、`.git/`・`.gitattributes`・`README.md`・`CHANGELOG.md` を消したり上書きしたりしない。
+
+## iPhoneへの反映
+`main` に入った版が GitHub Pages に出る。iPhoneでアプリを2回開き直すと新版になる（1回目で裏取得、2回目で反映）。
