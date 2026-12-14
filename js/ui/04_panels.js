@@ -38,7 +38,8 @@ const mmss = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2
 const blocCol = al => hsl2hex(st.blocs[al].hue ?? [210, 285][al] ?? 0, 70, 62);   // 陣営の代表色（勢力表・地域カードの文字）
 let boardMin = isNarrow();
 function renderBoard() {
-  const rows = st.factions.filter(f => f.alive).map(f => ({ f, n: Fr.regionsOf(st, f.id).length, mx: Fr.maxTroops(st, f.id) })).sort((a, b) => b.mx - a.mx);   // 最大国力（兵力の上限）の順
+  const S = Fr.ownerSums(st);   // v2.46：全勢力の地域数と兵力の上限を1回で数える（勢力ごとに全地域をなめない）
+  const rows = st.factions.filter(f => f.alive).map(f => ({ f, n: S.n[f.id], mx: Fr.mtMul(st, f.id, S.mt[f.id]) })).sort((a, b) => b.mx - a.mx);   // 最大国力（兵力の上限）の順
   const top = rows.slice(0, isNarrow() ? 6 : 10);
   const mine = rows.findIndex(r => r.f.id === st.player);
   $('#board').className = boardMin ? 'min' : '';

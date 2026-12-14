@@ -4,7 +4,9 @@
 // 世界地図の延長戦（v2.31 ムー、v2.32 アトランティス）：ムー大陸・アトランティスを加える（解放は画面側。want＝{ mu, atl }：加えてよいもの。ムーとアトランティスはまだ入っていなければ同時に加わる）
 function ancExtWant(st, want) { const o = st.opts || {}, J = st.J, w = want || {}; return { mu: !!(w.mu && J.mu && !o.muExt), atl: !!(w.atl && J.atl && !o.atExt) }; }
 function canExtendAnc(st, want) { const o = st.opts || {}, w = ancExtWant(st, want); return !!st.J.world && (o.map || 'world') === 'world' && !o.mu && !o.atl && !o.vsFukai && !o.mwar && !o.scenario && !st.mu && !st.vs && !st.mw && (w.mu || w.atl); }
-function canExtend(st, want) { const o = st.opts || {}; return canExtendAnc(st, want) || (!st.J.world && (o.map || 'all') === 'all' && !(o.korea && o.sakhalin && o.china)); }
+// v2.43：台湾がもう盤面にあるか（最初から入れた県市ごとの地域、または旧来の台湾・シナリオの台湾）
+const twHave = st => !st.J.world && st.regions.some(r => r.owner !== -2 && (st.J.provs[r.id].twf || st.J.provs[r.id].pref === 100));
+function canExtend(st, want) { const o = st.opts || {}; return canExtendAnc(st, want) || (!st.J.world && (o.map || 'all') === 'all' && !(o.korea && o.sakhalin && o.china && twHave(st))); }
 function extendAnc(st, want) {
   const J = st.J, o = st.opts || {}, w = ancExtWant(st, want), added = [], names = [];
   const add = (key, name, short, prefs, cap, first, n, nm) => {
@@ -62,10 +64,12 @@ function extendGame(st, want) {
       else give(add, mk({ key: 'ru2', name: nm, short: fe.length ? '極東ロシア' : 'サハリン', group: REGIONS[PREF_REGION[48]] || 'ロシア', prefs: add, cap: P(fe.length ? FE_PREFS[0] : 67).capital }));
     }
   }
+  const tw0 = twHave(st);   // v2.43：台湾は中国と別。まだ盤面になければ、延長戦では1つの「台湾」（旧来の地域）で加える
   if (!o.korea) names.push('朝鮮半島');
-  if (!o.china) names.push('中国・台湾');
+  if (!o.china) names.push(tw0 ? '中国' : '中国・台湾'); else if (!tw0) names.push('台湾');
   const all = factionDefs(J, { ...o, map: 'all', korea: !o.korea, sakhalin: false, china: !o.china, blocs: true, prc: !!o.korea });   // 朝鮮半島が最初から入っていれば、中国は中華人民共和国＋台湾
-  for (const d of all) if (!have.has(d.key) && d.key !== 'ru' && st.regions.some(r => r.owner === -2 && d.prefs.includes(J.provs[r.id].pref))) give(d.prefs, mk(d));
+  if (o.china && !tw0) { const b = BLOCS.china.find(x => x[0] === 'p100'); all.push({ key: b[0], name: b[1], short: b[2], prefs: b[3], cap: P(b[4]).capital, group: REGIONS[PREF_REGION[100]], china: 'cn' }); }
+  for (const d of all) if (!have.has(d.key) && d.key !== 'ru' && !(d.key === 'p100' && tw0) && st.regions.some(r => r.owner === -2 && d.prefs.includes(J.provs[r.id].pref))) give(d.prefs, mk(d));
   // 色：隣の勢力となるべくかぶらず、使われていない色から
   const M = map(J), cnt = PALETTE.map(() => 0);
   st.factions.forEach(f => { const i = PALETTE.indexOf(f.color); if (i >= 0) cnt[i]++; });
@@ -77,7 +81,7 @@ function extendGame(st, want) {
     cnt[best]++; st.factions[id].color = PALETTE[best];
   }
   for (const id of added) { const f = st.factions[id]; f.mx0 = maxTroops(st, id); f.troops = f.mx0 * 0.5; f.peak = regionsOf(st, id).length; }
-  st.opts = { ...o, korea: true, sakhalin: true, china: true };
+  st.opts = { ...o, korea: true, sakhalin: true, china: true, taiwan: o.taiwan || !tw0 };
   st.won = st.won || !!(st.over && st.over.win); st.extended = (st.extended || 0) + 1; st.over = null;
   st.activeN = st.regions.filter(r => r.owner !== -2).length;
   st.ver = (st.ver || 0) + 1;
@@ -163,8 +167,10 @@ function checkOver(st) {
     const n = winCountU(st, me.id), one = unitsAlive(st) === 1;   // v2.29：同盟は陣営ぜんたいで勝つ
     if (one || (n >= winNeed(st, me.id) && fortHeld(st, me.id))) st.over = { win: true, t: st.t, text: one ? (st.J.world ? worldMap(st.J, st.opts)[1].replace(/^\S+ /, '') + 'を統一した' : st.opts.map === 'kanto' ? '関東を統一した' : '全国を統一した') : `全地域の${Math.round(n / st.activeN * 100)}%を手中に収めた` };
   } else {
-    const won = unitsAlive(st) === 1 ? [alive[0]] : alive.filter(f => winCountU(st, f.id) >= winNeed(st, f.id) && fortHeld(st, f.id));
-    const top = won.length ? [won.reduce((a, b) => winCountU(st, b.id) > winCountU(st, a.id) ? b : a)] : null;
+    const wc = new Array(st.factions.length).fill(0); for (const r of st.regions) if (r.owner >= 0 && !barren(r)) wc[r.owner]++;   // v2.46：観戦は全勢力の地域数を1回で数える（winCount と同じ数）
+    const wcu = id => { const fa = st.factions[id]; return !st.blocs || !fa || fa.al < 0 ? wc[id] : winCountU(st, id); };
+    const won = unitsAlive(st) === 1 ? [alive[0]] : alive.filter(f => wcu(f.id) >= winNeed(st, f.id) && fortHeld(st, f.id));
+    const top = won.length ? [won.reduce((a, b) => wcu(b.id) > wcu(a.id) ? b : a)] : null;
     if (top) st.over = { win: true, t: st.t, winner: top[0].id, text: `${unitName(st, top[0].id)}が覇権を握った` };
   }
 }

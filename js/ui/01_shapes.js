@@ -34,7 +34,8 @@ function geo() {
     const mx = (s.x1 + s.x2) / 2, my = (s.y1 + s.y2) / 2;
     if (fs.some(f => Fr.segDist(mx, my, f[0], f[1], f[2], f[3]) < 4)) s.fe = true;
   }
-  GEO = { cellPath, cellPoly, segs: [...segMap.values()] };
+  const bb = []; for (const pr of J.provs) bb[pr.id] = bbox(cellPoly[pr.id]);   // v2.46：地域の外枠（画面の外の地域を描かないため）
+  GEO = { cellPath, cellPoly, segs: [...segMap.values()], bb };
   return GEO;
 }
 function inRings(rings, x, y) {

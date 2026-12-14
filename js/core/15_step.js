@@ -6,12 +6,13 @@ function step(st, dt) {
   st.t += dt;
   if (st.J.space) spacePose(st.J, st.t);   // 太陽系：星は公転する（位置は時刻の関数）
   const F = st.factions;
-  st.cnt = F.map(() => 0); for (const r of st.regions) if (r.owner >= 0) st.cnt[r.owner]++;
+  const S = ownerSums(st, true);   // v2.46：全勢力の上限・収入を1回で数える（勢力ごとに全地域をなめない）
+  st.cnt = S.n;
   for (const f of F) {
     if (!f.alive) continue;
-    const mx = maxTroops(st, f.id), ia = inAttack(st, f.id);
+    const mx = mtMul(st, f.id, S.mt[f.id]), ia = inAttack(st, f.id);
     f.troops = Math.max(0, Math.min(mx - ia, f.troops + growRate(st, f.id, mx, ia) * dt));
-    f.gold += goldRate(st, f.id) * dt;
+    f.gold += gdMul(st, f.id, S.gd[f.id]) * dt;
   }
   for (const r of st.regions) if (r.build) { r.build.left -= dt; if (r.build.left <= 0) { r[r.build.kind] = (r[r.build.kind] || 0) + 1; r.build = null; st.ver = (st.ver || 0) + 1; } }
   stepAttacks(st, dt);

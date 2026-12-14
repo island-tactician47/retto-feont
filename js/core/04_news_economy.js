@@ -43,15 +43,24 @@ const histMul = (st, rid, k) => { const H = st.histK && G.DATA_HIST && G.DATA_HI
 const regionTroops = (st, rid) => { const p = st.J.provs[rid], r = st.regions[rid]; return (p.tb ?? C.regionBase) + (p.tp ?? p.pop / C.popPerTroop) * (r.scar ?? 1) * (st.histK ? histMul(st, rid, 'mt') : 1) + cityTroopsOf(st, rid); };
 const regionGold = (st, rid) => { const p = st.J.provs[rid], r = st.regions[rid];
   return p.credits * C.goldPerCredit * (r.scar ?? 1) * (st.histK ? histMul(st, rid, 'mc') : 1) + (r.factory ? r.factory * C.factoryGold * (1 + clusterOf(st, rid, 'factory')) : 0) + (r.port ? r.port * C.portGold * (1 + clusterOf(st, rid, 'port')) : 0); };
+const mtMul = (st, f, m) => m * ((st.factions[f] && st.factions[f].capMul) || 1) * ((st.factions[f] && st.factions[f].scMul) || 1);
+const gdMul = (st, f, g) => g * (st.factions[f].goldMul || 1) * (st.factions[f].scMul || 1) * (st.factions[f].ai ? (DIFF[st.diff] || DIFF.normal).inc : 1);
 function maxTroops(st, f) {
-  const J = st.J; let m = 0;
+  let m = 0;
   for (const r of st.regions) if (r.owner === f) m += regionTroops(st, r.id);
-  return m * ((st.factions[f] && st.factions[f].capMul) || 1) * ((st.factions[f] && st.factions[f].scMul) || 1);
+  return mtMul(st, f, m);
 }
 function goldRate(st, f) {
-  const J = st.J; let g = 0;
+  let g = 0;
   for (const r of st.regions) if (r.owner === f) g += regionGold(st, r.id);
-  return g * (st.factions[f].goldMul || 1) * (st.factions[f].scMul || 1) * (st.factions[f].ai ? (DIFF[st.diff] || DIFF.normal).inc : 1);
+  return gdMul(st, f, g);
+}
+// v2.46（処理の軽量化）：全勢力の「兵力の上限のもと」（mt）・地域数（n）・収入のもと（gd）を、地域を1回なめるだけで数える。
+//   勢力ごとに maxTroops・goldRate を呼ぶと勢力の数だけ全地域をなめる（全世界版は約170勢力×約2000地域）。足す順は同じなので結果も同じ（倍率は mtMul・gdMul で掛ける）
+function ownerSums(st, gold) {
+  const n = st.factions.length, mt = new Array(n).fill(0), cn = new Array(n).fill(0), gd = gold ? new Array(n).fill(0) : null;
+  for (const r of st.regions) { const o = r.owner; if (o >= 0 && o < n) { mt[o] += regionTroops(st, r.id); cn[o]++; if (gd) gd[o] += regionGold(st, r.id); } }
+  return { mt, n: cn, gd };
 }
 function growRate(st, f, mx, ia = 0) {
   const fa = st.factions[f], x = clamp((fa.troops + ia) / Math.max(1, mx), 0, 1);
@@ -64,7 +73,7 @@ const SMALL_DISC = 0.3;
 function smallDisc(st, f) {
   const k = Math.floor((st.t || 0) / 2) + ':' + (st.ver || 0);
   if (!st._sd || st._sd.k !== k) {
-    const rows = st.factions.filter(x => x.alive).map(x => [x.id, maxTroops(st, x.id)]), avg = rows.reduce((s, x) => s + x[1], 0) / Math.max(1, rows.length), m = {};
+    const S = ownerSums(st), rows = st.factions.filter(x => x.alive).map(x => [x.id, mtMul(st, x.id, S.mt[x.id])]), avg = rows.reduce((s, x) => s + x[1], 0) / Math.max(1, rows.length), m = {};
     for (const [id, v] of rows) m[id] = avg > 0 && v < avg ? 1 - SMALL_DISC * Math.min(1, (1 - v / avg) / 0.5) : 1;
     st._sd = { k, m };
   }

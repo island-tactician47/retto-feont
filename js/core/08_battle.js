@@ -4,7 +4,8 @@
 // 守り（OpenFront と同じ考え方）：守る兵は国全体で1つ（HP）。地域を1つ取られるたびに「兵力×その地域の広さ÷領土全体の広さ」を失う。
 // 攻める側の損は、その分×1.3×（守る側の兵力÷攻める兵、0.6〜2）×（県庁1.6・防衛拠点2.5・港のない海越し1.5）。大軍で攻めるほど安く、小勢だと高くつく
 const sizeOf = (st, rid) => Math.sqrt(Math.max(1, st.J.provs[rid].area / 1500));
-function sizeSum(st, f) { let s = 0; for (const r of st.regions) if (r.owner === f) s++; return Math.max(1, s); }   // v1.8：守りの兵は地域数で割る（広さでは割らない）
+let SZC = null;   // v2.46：攻撃の進行中（stepAttacks）だけ使う、勢力ごとの地域数の控え。地域が取られたら capture で消す
+function sizeSum(st, f) { const C_ = SZC; if (C_) { const v = C_.get(f); if (v !== undefined) return v; } let s = 0; for (const r of st.regions) if (r.owner === f) s++; s = Math.max(1, s); if (C_) C_.set(f, s); return s; }   // v1.8：守りの兵は地域数で割る（広さでは割らない）
 function defPer(st, f) { if (f < 0) return C.minGarrison; return st.factions[f].troops / sizeSum(st, f) + C.minGarrison * 0.2; }   // 1地域あたりの兵（密度）
 function modOf(st, rid, viaSea, port, from) {
   const r = st.regions[rid], fa = st.factions[r.owner];

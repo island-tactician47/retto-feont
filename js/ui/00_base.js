@@ -12,12 +12,12 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 const isNarrow = () => window.innerWidth <= 820;
 let st = null, sel = null, ratio = 0.3, speed = 1, paused = false;
 const view = { ox: 0, oy: 0, sc: 1 };
-let setup = { map: J.space ? 'space' : J.world ? 'world' : 'all', playerKey: J.space ? 'wEAR' : J.world ? 'wJPN' : 'p13', korea: false, sakhalin: false, china: false, difficulty: 'normal', spectator: false, noPact: false, perks: {} };
+let setup = { map: J.space ? 'space' : J.world ? 'world' : 'all', playerKey: J.space ? 'wEAR' : J.world ? 'wJPN' : 'p13', korea: false, sakhalin: false, china: false, taiwan: false, difficulty: 'normal', spectator: false, noPact: false, perks: {} };
 // 引き継ぎ：戦歴ポイントと解放した周回ボーナス、戦歴
 const META_KEY = 'retto_front_meta';
 // 旧版の「周回ボーナス」を解放していた場合は、そのポイントを払い戻して新しい強化項目に使えるようにする
 const OLD_ITEM_COST = { troops: 80, gold: 80, capital: 120, harbor: 100, fort: 150, drill: 200, trade: 200 };
-let meta = (() => { try { const m = JSON.parse(localStorage.getItem(META_KEY) || 'null'); if (m) { const r = { points: m.points || 0, perks: m.perks || {}, history: m.history || [], trophies: m.trophies || {}, trophiesExt: m.trophiesExt || {}, extStars: m.extStars || {} }; if (Array.isArray(m.unlocked) && m.unlocked.length) r.points += m.unlocked.reduce((a, k) => a + (OLD_ITEM_COST[k] || 0), 0); return r; } } catch (e) {} return { points: 0, perks: {}, history: [], trophies: {}, trophiesExt: {}, extStars: {} }; })();
+let meta = (() => { try { const m = JSON.parse(localStorage.getItem(META_KEY) || 'null'); if (m) { const r = { points: m.points || 0, perks: m.perks || {}, history: m.history || [], trophies: m.trophies || {}, trophiesExt: m.trophiesExt || {}, extStars: m.extStars || {}, daily: m.daily || null }; if (Array.isArray(m.unlocked) && m.unlocked.length) r.points += m.unlocked.reduce((a, k) => a + (OLD_ITEM_COST[k] || 0), 0); return r; } } catch (e) {} return { points: 0, perks: {}, history: [], trophies: {}, trophiesExt: {}, extStars: {}, daily: null }; })();
 const perkMaxOf = k => meta.perks[k] || 0;
 // 引き継ぎ要素の「選んだレベル」は端末に保存して、日本列島⇔全世界の切り替え（読み込み直し）やアプリの再起動でも保つ
 const PERKSEL_KEY = 'front_perksel';
@@ -45,7 +45,7 @@ function whereOf(o, ext) {
   } else {
     parts.push(o.map === 'kanto' ? '関東' : o.map === 'region' ? '地方区分' : '全国');
     if (o.scenario && (o.map || 'all') === 'all' && Fr.SCENARIOS[o.scenario]) parts.push(Fr.SCENARIOS[o.scenario].name);
-    else { const a = [o.sakhalin ? '樺太' : '', o.korea ? '朝鮮' : '', o.china ? '中国' : ''].filter(Boolean); if (a.length) parts[0] += '＋' + a.join('＋'); }
+    else { const a = [o.sakhalin ? '樺太' : '', o.korea ? '朝鮮' : '', o.china ? '中国' : '', o.taiwan ? '台湾' : ''].filter(Boolean); if (a.length) parts[0] += '＋' + a.join('＋'); }
   }
   if (ext) parts.push('延長戦');
   return parts.join('・');
@@ -67,7 +67,7 @@ function giveTrophy() {
   if (st.extended && r >= 0 && (meta.extStars[mk] == null || meta.extStars[mk] < r)) { meta.extStars[mk] = r; msg += (msg ? '　' : '') + `★ 延長戦を${Fr.DIFF[st.diff].name}でクリア`; }
   saveMeta(); return msg;
 }
-const mapMulOf = () => J.space ? Fr.WORLD_MAPMUL.world + 1 : J.world ? (Fr.WORLD_MAPMUL[setup.map] || 1) : setup.map === 'kanto' || setup.map === 'region' ? 0.5 : setup.china ? 1.5 : setup.korea && setup.sakhalin ? 1.25 : setup.korea ? 1.2 : setup.sakhalin ? 1.1 : 1;
+const mapMulOf = () => J.space ? Fr.WORLD_MAPMUL.world + 1 : J.world ? (Fr.WORLD_MAPMUL[setup.map] || 1) : setup.map === 'kanto' || setup.map === 'region' ? 0.5 : Math.round(((setup.china ? 1.5 : setup.korea && setup.sakhalin ? 1.25 : setup.korea ? 1.2 : setup.sakhalin ? 1.1 : 1) + (setup.taiwan ? 0.1 : 0)) * 100) / 100;   // v2.43：台湾は＋0.1
 const facMulCache = {};
 function facMulFor(key) {
   const k = (setup.map === 'kanto' ? 'k:' : setup.map === 'region' ? 'r:' : '') + key;
@@ -90,7 +90,7 @@ function awardPoints() {
   const total = Fr.score(st), add = Math.max(0, total - (st.awarded || 0));
   st.awarded = total; meta.points += add;
   const f = me(), entry = { id: st.gid || (st.gid = Date.now()), date: new Date().toLocaleDateString('ja-JP'), faction: f.short, peak: Math.max(f.peak, Fr.regionsOf(st, f.id).length),
-    result: st.over ? (st.over.win ? '勝利' : '滅亡') : '途中で終了', time: mmss(st.t), points: total, items: Object.entries(st.perks || {}).map(([k, v]) => `${Fr.PERKS[k].name}Lv${v}`), diff: (Fr.DIFF[st.diff] || Fr.DIFF.normal).name, where: whereOf(st.opts || {}, !!st.extended) };
+    result: st.over ? (st.over.win ? '勝利' : '滅亡') : '途中で終了', time: mmss(st.t), points: total, items: Object.entries(st.perks || {}).map(([k, v]) => `${Fr.PERKS[k].name}Lv${v}`), diff: (Fr.DIFF[st.diff] || Fr.DIFF.normal).name, where: whereOf(st.opts || {}, !!st.extended) + (st.daily ? '・📅今日の挑戦' : '') };
   const i = meta.history.findIndex(h => h.id === entry.id); if (i >= 0) meta.history[i] = entry; else meta.history.unshift(entry);
   if (meta.history.length > 50) meta.history.length = 50;
   saveMeta(); return add;

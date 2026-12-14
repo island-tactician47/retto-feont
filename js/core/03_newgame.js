@@ -225,11 +225,12 @@ function mapMul(st) {
   if (st.J.world) return WORLD_MAPMUL[o.map || 'world'] || 1;
   if (o.map === 'kanto') return 0.5;
   if (o.map === 'region') return 0.5;
-  if (o.china) return 1.5;
-  if (o.korea && o.sakhalin) return 1.25;
-  if (o.korea) return 1.2;
-  if (o.sakhalin) return 1.1;
-  return 1;
+  const tw = o.taiwan ? 0.1 : 0, r = x => Math.round((x + tw) * 100) / 100;   // v2.43：台湾（県市ごと、40地域）を最初から入れると＋0.1
+  if (o.china) return r(1.5);
+  if (o.korea && o.sakhalin) return r(1.25);
+  if (o.korea) return r(1.2);
+  if (o.sakhalin) return r(1.1);
+  return r(1);
 }
 function factionMul(st, f) {
   if (st.J.space) {   // 太陽系：開始時の戦力（mx0＝perk を掛ける前）の中央値を1として、戦力に反比例（弱いほど高い）。陣営モードは 連合:革命:同盟＝5:4:1 なので 0.8・1・4
@@ -264,6 +265,7 @@ function score(st) {
   pts *= Math.max(1, 1.5 / (1 + used * 0.01));          // 強化を使わないほど上乗せ（全部Lv0で×1.5、下限×1.0）
   pts *= mapMul(st) * factionMul(st, st.player);
   pts *= 1 + ((st.perks || {}).earn || 0) * 0.0125;      // 戦歴ポイント獲得（v1.8：1段階+2.5%）
+  if (st.daily && ((st.over && st.over.win) || st.won)) pts *= Math.min(2, Math.max(1, +st.daily.mul || 1));   // v2.41：今日の挑戦に勝った（js/ui/06_daily.js）
   return Math.round(pts);
 }
 // 同盟の色分け（v2.29）：陣営ごとに色相をそろえ（西側＝青・東側＝赤・第三世界＝緑など）、国ごとに明るさと色相を少しずらす。中立国はグレー系。

@@ -143,7 +143,9 @@ function factionDefs(J, opts = {}) {
   }
   if (opts.korea && J.prefs[65] && !(SC && SC.korea) && !opts.blocs) { for (let id = 49; id <= 66; id++) one('p' + id, [id], P(id).capital); }
   // ロシア極東（china: 'fe'、gen_fareast.py で作った地域）：最初から中国を入れたときは州ごとに1勢力（沿海地方・ハバロフスク地方・アムール州・ユダヤ自治州）、延長戦ではロシアにひとまとめ（extendGame）
-  if (opts.china && !opts.blocs && !(SC && SC.china)) J.prefs.filter(p => p.china && (p.china !== 'fe' || FAREAST_ON)).forEach(p => one('p' + p.id, [p.id], p.capital, p.china === 'fe' ? { china: 'fe', group: 'ロシア' } : { china: p.china }));
+  // v2.43：台湾は中国とは別の選択。最初から入れるときは県市ごと（22勢力、data-tw.js の細かい地域）。中国を選んでも、旧来の「台湾」1地域群（県100）は使わない
+  if (opts.taiwan && !opts.blocs && !SC) J.prefs.filter(p => p.china === 'twc').forEach(p => one('p' + p.id, [p.id], p.capital, { china: 'tw', group: '台湾' }));
+  if (opts.china && !opts.blocs && !(SC && SC.china)) J.prefs.filter(p => p.china && p.china !== 'tw' && p.china !== 'twc' && (p.china !== 'fe' || FAREAST_ON)).forEach(p => one('p' + p.id, [p.id], p.capital, p.china === 'fe' ? { china: 'fe', group: 'ロシア' } : { china: p.china }));
   return defs;
 }
 
