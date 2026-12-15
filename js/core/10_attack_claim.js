@@ -18,7 +18,7 @@ function attack(st, f, rid, ratio) {
   if (st.regions[rid] && st.regions[rid].owner === FUKAI) return attackFk(st, f, rid, ratio);
   if (!canAttack(st, f, rid)) return null;
   const fa = st.factions[f], troops = Math.floor(fa.troops * clamp(ratio, 0.01, 1));
-  if (troops < 10) return null;
+  if (!(troops >= 10)) return null;   // v2.48：NaN（割合や兵力が異常値）のときも出さない
   const def = st.regions[rid].owner;
   fa.troops -= troops;
   // 同じ相手への攻撃はまとめる（目標は今回の地域に）

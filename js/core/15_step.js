@@ -11,7 +11,13 @@ function step(st, dt) {
   for (const f of F) {
     if (!f.alive) continue;
     const mx = mtMul(st, f.id, S.mt[f.id]), ia = inAttack(st, f.id);
-    f.troops = Math.max(0, Math.min(mx - ia, f.troops + growRate(st, f.id, mx, ia) * dt));
+    const cap = mx - ia; let tr = f.troops + growRate(st, f.id, mx, ia) * dt;
+    if (!Number.isFinite(tr)) {   // v2.48：防衛の兵力が NaN などの異常値になったら、全回復する（攻撃に出ている兵は別に残る）。原因を探せるよう、記録とコンソールに残す
+      tr = Number.isFinite(cap) ? cap : 0; st.nanFix = (st.nanFix || 0) + 1;
+      addLog(st, `⚠ ${f.short}の防衛兵力が異常値になったので、全回復した`, f.id);
+      if (typeof console !== 'undefined' && st.nanFix <= 5) console.warn('[列島フロント] 防衛兵力が異常値→全回復', { key: f.key, t: Math.round(st.t), was: String(f.troops), mx, ia, atk: st.attacks.filter(a => a.att === f.id).length });
+    }
+    f.troops = Math.max(0, Number.isFinite(cap) ? Math.min(cap, tr) : tr);
     f.gold += gdMul(st, f.id, S.gd[f.id]) * dt;
   }
   for (const r of st.regions) if (r.build) { r.build.left -= dt; if (r.build.left <= 0) { r[r.build.kind] = (r[r.build.kind] || 0) + 1; r.build = null; st.ver = (st.ver || 0) + 1; } }
